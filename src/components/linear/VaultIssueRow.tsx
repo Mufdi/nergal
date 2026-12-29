@@ -1,7 +1,6 @@
 import { PanelRight } from "lucide-react";
 import { ROW_ACTIONS_CLASS } from "@/lib/panelRowClasses";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PriorityIcon } from "@/components/clickup/PriorityIcon";
 import { LinearStatusIcon } from "@/components/linear/LinearStatusIcon";
 import { LINEAR_ACTION_LABELS, type VaultRow } from "@/stores/linear";
@@ -50,14 +49,13 @@ export function VaultIssueRow({
         title={row.stateName}
       />
       <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/60">{row.id}</span>
-      <Tooltip>
-        <TooltipTrigger
-          render={<span tabIndex={-1} className="min-w-0 flex-1 truncate text-left text-[11px] text-foreground/80" />}
-        >
-          {row.title}
-        </TooltipTrigger>
-        <TooltipContent side="bottom" className="max-w-xs text-[10px]">{row.title}</TooltipContent>
-      </Tooltip>
+      <span
+        data-tip={row.title}
+        tabIndex={-1}
+        className="min-w-0 flex-1 truncate text-left text-[11px] text-foreground/80"
+      >
+        {row.title}
+      </span>
       <span className="flex shrink-0 items-center gap-1">
         {row.vault.labels.slice(0, 2).map((label) => (
           <span
@@ -67,46 +65,34 @@ export function VaultIssueRow({
             {label}
           </span>
         ))}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-label="Open in Obsidian"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenObsidian();
-                }}
-                className="flex shrink-0 rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-secondary/60 hover:text-foreground"
-              />
-            }
-          >
-            <ObsidianIcon size={10} />
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-[10px]">Open in Obsidian (O)</TooltipContent>
-        </Tooltip>
+        <button
+          data-tip="Open in Obsidian (O)"
+          type="button"
+          tabIndex={-1}
+          aria-label="Open in Obsidian"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenObsidian();
+          }}
+          className="flex shrink-0 rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-secondary/60 hover:text-foreground"
+        >
+          <ObsidianIcon size={10} />
+        </button>
       </span>
       <span className={ROW_ACTIONS_CLASS}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                role="button"
-                tabIndex={-1}
-                aria-label={LINEAR_ACTION_LABELS.openAsTab}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenTab();
-                }}
-                className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
-              />
-            }
-          >
-            <PanelRight size={10} />
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-[10px]">{LINEAR_ACTION_LABELS.openAsTab}</TooltipContent>
-        </Tooltip>
+        <span
+          data-tip={LINEAR_ACTION_LABELS.openAsTab}
+          role="button"
+          tabIndex={-1}
+          aria-label={LINEAR_ACTION_LABELS.openAsTab}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenTab();
+          }}
+          className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+        >
+          <PanelRight size={10} />
+        </span>
       </span>
     </div>
   );

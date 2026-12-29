@@ -194,6 +194,10 @@ part of the nergal/agent dispute this switch arbitrates:
   links and image placeholders of a rendered markdown view, handled by
   `src/lib/markdownLinkKeys.ts` ahead of the dispatcher. Not registry entries
   and not rebindable; `docs/patterns.md` §18 has the contract.
+- **Tracker search**: `Ctrl+F` focuses the search field of the Linear or ClickUp
+  panel while the keyboard focus is in that panel, not while a dialog, a floating
+  detail or the terminal has it. A panel listener, like the Settings search: not
+  a registry entry and not rebindable.
 
 ## Leader mechanics summary
 

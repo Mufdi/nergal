@@ -446,6 +446,12 @@ Contract:
 - Native `title` is reserved ONLY for non-hover a11y labels (e.g. an `<iframe
   title>` accessibility name) — never as a visible hover tooltip.
 
+**Rows of a long list share one tooltip.** A mounted `Tooltip` holds about 50 KB
+of heap, so ten per row in a list of 200 rows cost 100 MB and push WebKit towards
+the kernel's limit of memory maps. Put `data-tip="…"` on the element and one
+`<RowTooltip scope={rootRef} />` (`ui/row-tooltip.tsx`) in the panel root.
+Canonical: `LinearPanel.tsx`.
+
 **Exception: text inside a CodeMirror editor.** A live preview link carries its
 address in `title`, because a decoration cannot hold a React tooltip.
 
@@ -575,6 +581,14 @@ early-returns when focus sits on a `data-header-action` button so native
 Enter/Space activate it. A button that disables itself on click (e.g. a
 reset-to-default) must refocus the panel root so the zone keeps its shortcuts.
 Canonical: `ClickUpPanel.tsx` + `LinearPanel.tsx`.
+
+**Vertical ladder of the Linear and ClickUp panels.** From top to bottom: team or
+space select → project select (Linear project view only) → search field → list.
+`↓` steps down one rung and `↑` steps up one; `↑` on the first row goes to the
+search field and `↓` in the field puts the cursor on the first row. `Ctrl+F`
+jumps to the field. In it, `Enter` opens the first row that is not a group header
+and `Escape` clears the text, then returns to the list. The field is
+`TrackerSearchField.tsx`; its keys compare `e.key`.
 
 **Focus must stay visible during this nav.** The buttons are advanced by
 programmatic `.focus()`, and WebKitGTK draws the native focus outline as a

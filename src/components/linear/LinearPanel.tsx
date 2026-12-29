@@ -32,6 +32,9 @@ import { focusIfPanelZone } from "@/lib/panelFocus";
 import { ROW_ACTIONS_CLASS } from "@/lib/panelRowClasses";
 import { linearHints } from "@/lib/linearHints";
 import { PanelHintFooter } from "@/components/ui/PanelHintFooter";
+import { RowTooltip } from "@/components/ui/row-tooltip";
+import { TrackerSearchField } from "@/components/tracker/TrackerSearchField";
+import { matchesSearch } from "@/lib/trackerSearch";
 import {
   Tooltip,
   TooltipContent,
@@ -328,6 +331,12 @@ export function LinearPanel() {
   const copyIssue = useSetAtom(copyLinearIssueAction);
   const zenOpen = useAtomValue(zenModeAtom).open;
   const rootRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  // The window keydown listeners outlive renders.
+  const searchingRef = useRef(searching);
+  searchingRef.current = searching;
+  const searchRef = useRef<HTMLInputElement>(null);
   const [collapsed, setCollapsed] = useAtom(linearCollapsedGroupsAtom);
   const [peeked, setPeeked] = useState<ReadonlyMap<string, StateLike>>(new Map());
   // Per-issue sub-issue expansion. Default collapsed (absent = closed).
@@ -444,6 +453,9 @@ export function LinearPanel() {
           projectFilter,
         })
       : [];
+    const matchedVaultRows = searching
+      ? vaultRows.filter((r) => matchesSearch(query, r.id, r.title))
+      : vaultRows;
     const stateOptions = stateFilterOptions([...viewerFiltered, ...vaultRows]);
 
     // Apply label filter: keep issues that have at least one selected label.
@@ -461,6 +473,10 @@ export function LinearPanel() {
 
     const effectiveGroupBy: LinearGroupBy =
       projectFilter !== null && groupBy === "project" ? "state" : groupBy;
+
+    const searched = searching
+      ? projectFiltered.filter((i) => matchesSearch(query, i.identifier ?? i.id, i.title))
+      : projectFiltered;
 
     // A visible parent shows all its sub-issues regardless of the assignee,
     // label, project and state-fold filters (§9 canon): expanding the parent
@@ -482,8 +498,8 @@ export function LinearPanel() {
     for (const arr of childMap.values()) arr.sort(groupCompare);
 
     // Top-level rows: visible issues whose parent is not also visible.
-    const visibleIds = new Set(projectFiltered.map((i) => i.id));
-    const topLevel = projectFiltered
+    const visibleIds = new Set(searched.map((i) => i.id));
+    const topLevel = searched
       .filter((i) => !i.parentId || !visibleIds.has(i.parentId))
       .sort(groupCompare);
 
@@ -498,13 +514,13 @@ export function LinearPanel() {
     const allLabels = [...labelsMap.values()].sort((a, b) => a.name.localeCompare(b.name));
 
     return {
-      groups: groupIssues([...topLevel, ...vaultRows], effectiveGroupBy),
-      visibleCount: topLevel.length + vaultRows.length,
+      groups: groupIssues([...topLevel, ...matchedVaultRows], effectiveGroupBy),
+      visibleCount: topLevel.length + matchedVaultRows.length,
       childMap,
       allLabels,
       stateOptions,
     };
-  }, [issues, teamFilter, assignedToMe, groupBy, syncStatus?.viewerId, sort, labelFilter, projectFilter, showVault, vaultIssues, projects]);
+  }, [issues, teamFilter, assignedToMe, groupBy, syncStatus?.viewerId, sort, labelFilter, projectFilter, showVault, vaultIssues, projects, query, searching]);
 
   const foldCtx: FoldContext = { collapsed, peeked, hidden: hiddenStates, showCompleted };
   // The window keydown listener outlives renders, so toggles read the latest
@@ -533,6 +549,8 @@ export function LinearPanel() {
   }
 
   function toggleGroup(key: string) {
+    // Search shows every group open, so a toggle would only change the stored folds unseen.
+    if (searchingRef.current) return;
     const state = groupStatesRef.current.get(key);
     const { hidden, showCompleted: completedShown } = foldCtxRef.current;
     if (state && foldedByStateFilter(state, hidden, completedShown)) {
@@ -779,11 +797,7 @@ export function LinearPanel() {
         e.preventDefault();
         if (e.code === "ArrowUp" && idx === 0) {
           selected?.removeAttribute("data-nav-selected");
-          // Bottom rung above the list: project filter (project view) else team.
-          const rung =
-            root.querySelector<HTMLElement>("#linear-project-filter") ??
-            root.querySelector<HTMLElement>("[role='combobox'], select");
-          rung?.focus();
+          searchRef.current?.focus();
           return;
         }
         const next = e.code === "ArrowDown"
@@ -815,9 +829,48 @@ export function LinearPanel() {
     return () => window.removeEventListener("keydown", onKey);
   }, [keyListenerActive, assignedToMe, groupBy, setAssignedToMe, setShowCompleted, setShowVault, copyIssue]);
 
+  useEffect(() => {
+    if (!keyListenerActive) return;
+    function onKey(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyF") return;
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest("[data-focus-zone='panel'], [data-focus-zone='linear']")) return;
+      if (target.closest("[role='dialog']") || !searchRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      searchRef.current.focus();
+      searchRef.current.select();
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [keyListenerActive]);
+
+  function cursorToFirstRow() {
+    const root = rootRef.current;
+    if (!root) return;
+    searchRef.current?.blur();
+    focusIfPanelZone(root);
+    const first = root.querySelector<HTMLElement>("[data-nav-item]");
+    if (!first) return;
+    for (const item of root.querySelectorAll("[data-nav-selected]")) {
+      item.removeAttribute("data-nav-selected");
+    }
+    first.setAttribute("data-nav-selected", "true");
+    first.scrollIntoView({ block: "nearest" });
+  }
+
+  function openFirstMatch() {
+    const root = rootRef.current;
+    const first = root?.querySelector<HTMLElement>("[data-nav-item]:not([data-group-key])");
+    if (!root || !first) return;
+    // The detail takes its keys from outside text fields.
+    root.focus({ preventScroll: true });
+    first.click();
+  }
+
   // ↑/↓ ladders between the filter selects and the list cursor. Rungs, top→bottom:
-  // team select → project select (project view only) → list. ↓ off the bottom
-  // rung enters the list; ↑ off the top rung is left to the Select natively.
+  // team select → project select (project view only) → search field → list. ↓ off
+  // the bottom select enters the search field; ↑ on the top rung stays there.
   // (mirrors ClickUpPanel's Select handler.)
   useEffect(() => {
     if (!keyListenerActive) return;
@@ -837,25 +890,12 @@ export function LinearPanel() {
         e.preventDefault();
         e.stopPropagation();
         const below = rungs[ri + 1];
-        if (below) {
-          below.focus();
-          return;
-        }
-        target.blur();
-        focusIfPanelZone(root);
-        const first = root.querySelector<HTMLElement>("[data-nav-item]");
-        if (!first) return;
-        for (const item of root.querySelectorAll("[data-nav-selected]")) {
-          item.removeAttribute("data-nav-selected");
-        }
-        first.setAttribute("data-nav-selected", "true");
-        first.scrollIntoView({ block: "nearest" });
+        (below ?? searchRef.current)?.focus();
       } else {
-        const above = rungs[ri - 1];
-        if (!above) return;
+        // Without this the Select walks the focus out of the panel.
         e.preventDefault();
         e.stopPropagation();
-        above.focus();
+        rungs[ri - 1]?.focus();
       }
     }
     window.addEventListener("keydown", onSelectKey, true);
@@ -914,6 +954,7 @@ export function LinearPanel() {
   return (
     <TooltipProvider delay={0}>
       <div ref={rootRef} tabIndex={-1} className="flex h-full flex-col outline-none" data-focus-zone="linear">
+        <RowTooltip scope={rootRef} />
 
         {/* Header: team selector + sort pickers + filter toggles */}
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border/50 px-2 py-1.5">
@@ -1336,6 +1377,22 @@ export function LinearPanel() {
           </div>
         )}
 
+        <TrackerSearchField
+          ref={searchRef}
+          value={query}
+          onChange={setQuery}
+          label="Search issues"
+          onUp={() =>
+            (
+              rootRef.current?.querySelector<HTMLElement>("#linear-project-filter") ??
+              rootRef.current?.querySelector<HTMLElement>("#linear-team-filter")
+            )?.focus()
+          }
+          onDown={cursorToFirstRow}
+          onEnter={openFirstMatch}
+          onLeave={() => rootRef.current?.focus({ preventScroll: true })}
+        />
+
         {showVault && !vaultConfigured && (
           <div className="shrink-0 border-b border-border/50 bg-secondary/30 px-3 py-1 text-[10px] text-muted-foreground">
             Set an Obsidian vault in Settings to show vault issues.
@@ -1371,7 +1428,11 @@ export function LinearPanel() {
           ) : visibleCount === 0 ? (
             <div className="flex h-full items-center justify-center">
               <span className="text-xs text-muted-foreground">
-                {syncStatus?.lastSync == null ? "Waiting for the first sync…" : "No issues"}
+                {syncStatus?.lastSync == null
+                  ? "Waiting for the first sync…"
+                  : searching
+                    ? `No issues match "${query.trim()}"`
+                    : "No issues"}
               </span>
             </div>
           ) : (
@@ -1379,7 +1440,8 @@ export function LinearPanel() {
               <LinearGroupSection
                 key={group.key}
                 group={group}
-                expanded={!isGroupFolded(group.key, group.state, foldCtx)}
+                expanded={searching || !isGroupFolded(group.key, group.state, foldCtx)}
+                searching={searching}
                 onToggle={() => toggleGroup(group.key)}
                 foldCtx={foldCtx}
                 onToggleGroup={toggleGroup}
@@ -1405,7 +1467,7 @@ export function LinearPanel() {
             ))
           )}
         </div>
-        {!isLoading && visibleCount > 0 && keyListenerActive && <PanelHintFooter hints={linearHints({ showVault })} />}
+        {!isLoading && visibleCount > 0 && keyListenerActive && <PanelHintFooter hints={[...linearHints({ showVault }), { keys: ["ctrl+f"], label: "search" }]} />}
       </div>
     </TooltipProvider>
   );
@@ -1419,6 +1481,7 @@ function LinearGroupSection({
   group,
   expanded,
   onToggle,
+  searching,
   foldCtx,
   onToggleGroup,
   expandedIssueIds,
@@ -1434,6 +1497,7 @@ function LinearGroupSection({
   group: IssueGroup;
   expanded: boolean;
   onToggle: () => void;
+  searching: boolean;
   foldCtx: FoldContext;
   onToggleGroup: (key: string) => void;
   expandedIssueIds: ReadonlySet<string>;
@@ -1497,7 +1561,7 @@ function LinearGroupSection({
       {expanded && !group.stateSubGroups && group.issues.map((issue) => renderNode(issue, 0, new Set<string>()))}
       {expanded && group.stateSubGroups?.map((sub) => {
         const subKey = subGroupKey(group.key, sub.key);
-        const subExpanded = !isGroupFolded(subKey, sub.state, foldCtx);
+        const subExpanded = searching || !isGroupFolded(subKey, sub.state, foldCtx);
         return (
           <div key={subKey}>
             <GroupHeader
@@ -1565,40 +1629,30 @@ function AssigneeAvatarSmall({ name, avatarUrl }: { name: string; avatarUrl?: st
   const [imgFailed, setImgFailed] = useState(false);
   if (avatarUrl && !imgFailed) {
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <img
-              src={avatarUrl}
-              alt={name}
-              width={14}
-              height={14}
-              onError={() => setImgFailed(true)}
-              className="size-3.5 shrink-0 rounded-full object-cover"
-            />
-          }
-        />
-        <TooltipContent side="bottom">{name}</TooltipContent>
-      </Tooltip>
+      <img
+        data-tip={name}
+        src={avatarUrl}
+        alt={name}
+        width={14}
+        height={14}
+        onError={() => setImgFailed(true)}
+        className="size-3.5 shrink-0 rounded-full object-cover"
+      />
     );
   }
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-secondary text-[7px] font-medium text-foreground/70" />
-        }
-      >
-        {name.slice(0, 2).toUpperCase()}
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{name}</TooltipContent>
-    </Tooltip>
+    <span
+      data-tip={name}
+      className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-secondary text-[7px] font-medium text-foreground/70"
+    >
+      {name.slice(0, 2).toUpperCase()}
+    </span>
   );
 }
 
 /// One row-level verb affordance (mirrors ClickUpPanel's RowAction): a
 /// span[role=button] because the row itself is a <button> (nested buttons are
-/// invalid HTML), with the delay-0 tooltip the panel already provides.
+/// invalid HTML). `RowTooltip` shows the `data-tip`.
 function RowAction({
   label,
   onClick,
@@ -1611,29 +1665,23 @@ function RowAction({
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            role="button"
-            tabIndex={-1}
-            aria-label={label}
-            onClick={(e) => {
-              e.stopPropagation();
-              onClick();
-            }}
-            className={`flex size-4 shrink-0 items-center justify-center rounded transition-colors ${
-              active
-                ? "text-primary hover:bg-secondary/60"
-                : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
-            }`}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent side="bottom" className="text-[10px]">{label}</TooltipContent>
-    </Tooltip>
+    <span
+      data-tip={label}
+      role="button"
+      tabIndex={-1}
+      aria-label={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className={`flex size-4 shrink-0 items-center justify-center rounded transition-colors ${
+        active
+          ? "text-primary hover:bg-secondary/60"
+          : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+      }`}
+    >
+      {children}
+    </span>
   );
 }
 
@@ -1798,35 +1846,28 @@ function LinearIssueRow({
 
       {/* Copyable identifier — click copies (§12); Ctrl+C on the cursor row also copies */}
       {(issue.identifier ?? issue.id) && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                role="button"
-                tabIndex={-1}
-                aria-label="Copy issue ID"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  copyIssue(issue.identifier ?? issue.id);
-                }}
-                className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/60 transition-colors hover:text-foreground"
-              />
-            }
-          >
-            {issue.identifier ?? issue.id}
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-[10px]">Copy issue ID</TooltipContent>
-        </Tooltip>
+        <span
+          data-tip="Copy issue ID"
+          role="button"
+          tabIndex={-1}
+          aria-label="Copy issue ID"
+          onClick={(e) => {
+            e.stopPropagation();
+            copyIssue(issue.identifier ?? issue.id);
+          }}
+          className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/60 transition-colors hover:text-foreground"
+        >
+          {issue.identifier ?? issue.id}
+        </span>
       )}
 
-      <Tooltip>
-        <TooltipTrigger
-          render={<span tabIndex={-1} className="min-w-0 flex-1 truncate text-left text-[11px] text-foreground/80" />}
-        >
-          {issue.title}
-        </TooltipTrigger>
-        <TooltipContent side="bottom" className="max-w-xs text-[10px]">{issue.title}</TooltipContent>
-      </Tooltip>
+      <span
+        data-tip={issue.title}
+        tabIndex={-1}
+        className="min-w-0 flex-1 truncate text-left text-[11px] text-foreground/80"
+      >
+        {issue.title}
+      </span>
 
       {/* Trailing meta: detail/attachment indicators, sub-issue progress, labels,
           estimate, due, assignee avatar. Stays visible on hover (the title
@@ -1835,25 +1876,19 @@ function LinearIssueRow({
       <span className="flex shrink-0 items-center gap-1">
         {/* Closed-out badge + un-close-out affordance */}
         {closedOut && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span
-                  role="button"
-                  tabIndex={-1}
-                  aria-label="Unmark closed out"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void handleUncloseOut();
-                  }}
-                  className="shrink-0 cursor-pointer rounded-full bg-green-500/15 px-1.5 text-[9px] font-medium text-green-400 hover:bg-red-500/15 hover:text-red-400"
-                />
-              }
-            >
-              done
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="text-[10px]">Closed out — click to unmark</TooltipContent>
-          </Tooltip>
+          <span
+            data-tip="Closed out — click to unmark"
+            role="button"
+            tabIndex={-1}
+            aria-label="Unmark closed out"
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleUncloseOut();
+            }}
+            className="shrink-0 cursor-pointer rounded-full bg-green-500/15 px-1.5 text-[9px] font-medium text-green-400 hover:bg-red-500/15 hover:text-red-400"
+          >
+            done
+          </span>
         )}
         {/* Detail indicators: description + attachment (mirror-derived) */}
         {hasDescription && (
@@ -1864,18 +1899,12 @@ function LinearIssueRow({
         )}
         {/* Sub-issue progress: N/M when this issue has children */}
         {subIssueTotal > 0 && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span className="shrink-0 text-[9px] tabular-nums text-muted-foreground/60" />
-              }
-            >
-              {subIssueDone}/{subIssueTotal}
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="text-[10px]">
-              {subIssueDone} of {subIssueTotal} sub-issues done
-            </TooltipContent>
-          </Tooltip>
+          <span
+            data-tip={`${subIssueDone} of ${subIssueTotal} sub-issues done`}
+            className="shrink-0 text-[9px] tabular-nums text-muted-foreground/60"
+          >
+            {subIssueDone}/{subIssueTotal}
+          </span>
         )}
 
         {/* Label chips (up to 2) */}
@@ -1899,16 +1928,12 @@ function LinearIssueRow({
           const label = isTshirt ? (TSHIRT[issue.estimate] ?? String(issue.estimate)) : String(issue.estimate);
           const tooltip = isTshirt ? `${label} (size)` : `${issue.estimate} points`;
           return (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <span className="flex size-3.5 shrink-0 items-center justify-center rounded bg-secondary text-[9px] font-semibold tabular-nums text-muted-foreground" />
-                }
-              >
-                {label}
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[10px]">{tooltip}</TooltipContent>
-            </Tooltip>
+            <span
+              data-tip={tooltip}
+              className="flex size-3.5 shrink-0 items-center justify-center rounded bg-secondary text-[9px] font-semibold tabular-nums text-muted-foreground"
+            >
+              {label}
+            </span>
           );
         })()}
 

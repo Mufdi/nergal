@@ -96,7 +96,7 @@ describe("Generated and lock files sit apart", () => {
 
     expect(sectionTitles()).toEqual(["Core", GENERATED]);
     expect(shownChunks()).toEqual([1]);
-    expect(sectionOf(GENERATED).textContent).toContain("Files that a tool writes.");
+    expect(sectionOf(GENERATED).textContent).toContain("Grouped by file name only. Check them too.");
     expect(titleButton(GENERATED).getAttribute("aria-expanded")).not.toBe("true");
     await click(titleButton(GENERATED));
     expect(shownChunks()).toEqual([2, 3, 4]);

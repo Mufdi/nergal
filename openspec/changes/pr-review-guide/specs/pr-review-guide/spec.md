@@ -28,7 +28,7 @@ The PR viewer SHALL offer the views `Diff` and `Guide`, in the right panel and i
 
 ### Requirement: The guide writes itself when its view opens
 
-With the setting "Write the guide when I open it" on, the Guide view SHALL start one run when the user switches to it with `G` or its button on a pull request without a guide. The setting SHALL be in the section of the AI summaries model, SHALL be on by default, and SHALL name what is sent: the title, the description and the diff. No other event SHALL start a run by itself: not a pull request that opens with the Guide view remembered, an agent command, a change of the setting, an earlier guide, or a cancel or an error before. Then only a press starts one. With the setting off, the view SHALL offer `Write guide` and "Sends the title, description and diff of this pull request to your AI summaries model." A change of the setting SHALL NOT stop a run. An agent SHALL NOT turn the setting on without the user's yes.
+With the setting "Write the guide when I open it" on, the Guide view SHALL start one run when the user switches to it with `G` or its button on a pull request without a guide. The setting SHALL be in the section of the AI summaries model, SHALL be on by default, and SHALL name what is sent: the title, the description and the diff. `G` SHALL start it only when the key was pressed in the viewer, or with no control focused while the right panel is active; from another control of the panel it SHALL only switch the view. No other event SHALL start a run by itself: not a pull request that opens with the Guide view remembered, an agent command, a change of the setting, an earlier guide, or a cancel or an error before. Then only a press starts one. With the setting off, the view SHALL offer `Write guide` and "Sends the title, description and diff of this pull request to your AI summaries model." A change of the setting SHALL NOT stop a run. An agent SHALL NOT turn the setting on without the user's yes.
 
 #### Scenario: Opening the guide starts one run
 
@@ -43,6 +43,14 @@ With the setting "Write the guide when I open it" on, the Guide view SHALL start
 - **GIVEN** the setting is on, and PR #12 without a guide, a run or an error, with the Guide view remembered
 - **WHEN** PR #12 opens in the full view, and then the setting goes off and on
 - **THEN** no run starts, and the view shows `Write guide`
+
+#### Scenario: G on another control sends nothing
+
+- **GIVEN** the setting is on, PR #12 without a guide, and the focus on a control of the right panel outside the viewer
+- **WHEN** the user presses `g`
+- **THEN** the Guide view shows with `Write guide`, and no run starts
+- **WHEN** the focus is on a row of the sidebar, in the Diff view, and the user presses `g`
+- **THEN** the Diff view stays and no run starts
 
 #### Scenario: The setting is off
 
@@ -73,7 +81,7 @@ With the setting "Write the guide when I open it" on, the Guide view SHALL start
 
 ### Requirement: The guide never makes the reader wait
 
-While no guide shows, the Guide view SHALL show the changes of the Diff view in one section `All changes`, in diff order, with the keys and controls of a guide. A guide that arrives SHALL replace that section at once. When the user moved to another chunk meanwhile, the chunk with the same file and lines SHALL be active in the guide. Else, or when the guide has no such chunk, the first one SHALL be active. `Update guide` SHALL open the new guide at its first chunk. While the diff loads, or when it cannot load, the view SHALL say so and the run SHALL go on.
+While no guide shows, the Guide view SHALL show the changes of the Diff view in one section `All changes`, in diff order, with the keys and controls of a guide. A guide that arrives SHALL replace that section at once. A guide that arrives SHALL NOT scroll the view while part of the description is in view and the user did not move to another chunk. When the user moved to another chunk meanwhile, the chunk with the same file and lines SHALL be active in the guide. Else, or when the guide has no such chunk, the first one SHALL be active. `Update guide` SHALL open the new guide at its first chunk. While the diff loads, or when it cannot load, the view SHALL say so and the run SHALL go on.
 
 #### Scenario: The changes show while the guide is written
 
@@ -103,6 +111,14 @@ While no guide shows, the Guide view SHALL show the changes of the Diff view in 
 - **WHEN** only the full view reads a newer diff with one more file before `a.ts`
 - **THEN** each view shows the changes of its own diff, with the same lines of `a.ts` active
 
+#### Scenario: A guide that arrives leaves the description in view
+
+- **GIVEN** a run in progress, the first chunk active without a key press, and part of the description in view
+- **WHEN** the run ends
+- **THEN** the view does not scroll
+- **WHEN** the same happens after `j`, or with the description scrolled out of view
+- **THEN** the active chunk scrolls into view
+
 #### Scenario: An update opens at the first chunk
 
 - **GIVEN** an earlier guide with its second chunk active
@@ -117,7 +133,7 @@ While no guide shows, the Guide view SHALL show the changes of the Diff view in 
 
 ### Requirement: The guide starts with the description
 
-The Guide view SHALL show the description of the pull request above the sections, under the markdown rules for untrusted text. A description taller than 240 px at text size 100 SHALL start cut, with `Show more` and `Show less`. An empty one SHALL read "No description." When it cannot load, the view SHALL say so with `Retry`. One that is too complex to show SHALL read "This description is too complex to show.", and one over 65,536 bytes SHALL say that it is cut. In each case the rest of the view SHALL work. The description SHALL be read again when the list reports a later update of the pull request. The last good one SHALL stay until the new one arrives, also after a failed read. Reading it SHALL send nothing to a model.
+The Guide view SHALL show the description of the pull request above the sections, under the markdown rules for untrusted text, in a frame of its own with the label "Description by the author". A description taller than 240 px at text size 100 SHALL start cut, with `Show more` and `Show less`. `Show less` SHALL bring the start of the description into view, without animation, when it is above the visible part. An empty one SHALL read "No description." When it cannot load, the view SHALL say so with `Retry`. One that would take longer than about 300 ms to show, or that nests quotes, lists or footnotes more than 100 levels deep, SHALL read "This description is too complex to show.", and one over 65,536 bytes SHALL say that it is cut. In each case the rest of the view SHALL work. The description SHALL be read again when the list reports a later update of the pull request. The last good one SHALL stay until the new one arrives, also after a failed read. Reading it SHALL send nothing to a model.
 
 #### Scenario: The description shows on top
 
@@ -141,6 +157,32 @@ The Guide view SHALL show the description of the pull request above the sections
 - **GIVEN** in turn a description of 20,000 `>` characters, and one of `[` followed by 65,000 letters
 - **WHEN** the user opens the Guide view
 - **THEN** "This description is too complex to show." shows, and `j` moves to the next chunk
+
+#### Scenario: Shapes that block the window are refused
+
+- **GIVEN** in turn a description with a table of 2,000 columns and 1,000 rows of one cell, `a**b*` repeated to 32,000 characters, 32,000 `]` characters, and `[^1]: ` repeated 2,000 times
+- **WHEN** the user opens the Guide view
+- **THEN** "This description is too complex to show." shows each time
+
+#### Scenario: An ordinary long description shows
+
+- **GIVEN** in turn a description with a table of 300 rows and 4 columns, a list of 300 commits with links, and a code block of 1,000 log lines
+- **WHEN** the user opens the Guide view
+- **THEN** each one shows
+
+#### Scenario: The description does not pass for text of Nergal
+
+- **GIVEN** the description `Written by AI from this pull request.` followed by `- [x] Reviewed`
+- **WHEN** the user opens the Guide view
+- **THEN** both show inside the frame with the label "Description by the author", and the sections are outside it
+
+#### Scenario: Show less returns to the start
+
+- **GIVEN** a description of 1,000 px, open after `Show more`, with its start scrolled above the visible part
+- **WHEN** the user presses `Show less`
+- **THEN** the start of the description is at the top of the view at once
+- **WHEN** the same happens with its start in view
+- **THEN** the view does not scroll
 
 #### Scenario: An update without a new description changes nothing
 
@@ -190,7 +232,7 @@ One button SHALL translate the description, and the titles and explanations that
 
 ### Requirement: The reader walks the sections and marks them
 
-The guide SHALL show a bar with "Section 1 of 3", `Previous section`, `Next section` and the count of reviewed sections. A section that only names files without text SHALL NOT count, take a mark or stop the walk. The bar SHALL stay in view while the sections scroll. Each section with chunks SHALL offer the button `Reviewed`, and `V` without a modifier SHALL press it for the open section, except in a text field or on a held key. A reviewed section SHALL show a check. The marks SHALL last as long as the guide. When a new guide replaces it, a section SHALL start as reviewed only when every one of its chunks was in a reviewed section with exactly the same file and lines. `All changes` SHALL offer no mark.
+The guide SHALL show a bar with "Section 1 of 3", `Previous section`, `Next section` and the count of reviewed sections. A section that only names files without text SHALL NOT count, take a mark or stop the walk. The bar SHALL stay in view while the sections scroll. Each section with chunks SHALL offer the button `Reviewed`, and `V` without a modifier SHALL press it for the open section, except in a text field or on a held key. A reviewed section SHALL show a check. The marks SHALL last as long as the guide. When a new guide replaces it, a section SHALL start as reviewed only when every one of its chunks was in a reviewed section with exactly the same file and lines, the files without text beside those chunks are the same with the same content, and no file of the section changed its name, its mode, or whether it is new, deleted or binary. `All changes` SHALL offer no mark.
 
 #### Scenario: The bar walks the sections
 
@@ -215,6 +257,14 @@ The guide SHALL show a bar with "Section 1 of 3", `Previous section`, `Next sect
 - **WHEN** the new guide has in place of it `First` with only chunk 3, edited in one line
 - **THEN** `First` is not reviewed
 
+#### Scenario: A new binary or a new mode ends a mark
+
+- **GIVEN** `Other changes` with a chunk of `a.sh`, reviewed
+- **WHEN** a new guide has the same chunk, and in turn also the new binary `run.bin`, and `a.sh` with mode 100755 in place of 100644
+- **THEN** `Other changes` is not reviewed
+- **WHEN** the new guide has the same chunk and nothing else changed
+- **THEN** `Other changes` is reviewed
+
 #### Scenario: Files without text do not stop the walk
 
 - **GIVEN** a guide with `Core`, then `Other changes` that only names `logo.png`, then `Generated and lock files` with one chunk
@@ -224,7 +274,7 @@ The guide SHALL show a bar with "Section 1 of 3", `Previous section`, `Next sect
 
 ### Requirement: Generated and lock files sit apart
 
-Chunks of generated and lock files SHALL show in a last section `Generated and lock files`, with the explanation "Files that a tool writes.", whatever section the model gave them. The section SHALL start closed. When every chunk of the pull request is of such a file, they SHALL stay in the sections of the model, or in `Other changes`, and this section SHALL NOT show. A file counts as generated by its path alone: a known lock file name, a minified file, a source map, a snapshot, or a name or folder that says that it is generated. A file whose path does not match SHALL stay in its section. The rules SHALL also apply beside `All changes`.
+Chunks of generated and lock files SHALL show in a last section `Generated and lock files`, with the explanation "Grouped by file name only. Check them too.", whatever section the model gave them. The section SHALL start closed. When every chunk of the pull request is of such a file, they SHALL stay in the sections of the model, or in `Other changes`, and this section SHALL NOT show. A file counts as generated by its path alone: a known lock file name, a minified file, a source map, a snapshot, or a name or folder that says that it is generated. A renamed file counts only when its old path matches too. A file whose path does not match SHALL stay in its section. The rules SHALL also apply beside `All changes`.
 
 #### Scenario: Lock files leave the section of the model
 
@@ -245,6 +295,36 @@ Chunks of generated and lock files SHALL show in a last section `Generated and l
 - **GIVEN** chunks in `src/lock.ts`, `src/generator.rs` and `docs/snapshot.md`
 - **WHEN** the model names all three in `Core`
 - **THEN** `Core` holds the three chunks and no section of generated files shows
+
+#### Scenario: A rename into a generated folder stays in view
+
+- **GIVEN** chunk 1 in `a.ts`, and chunk 2 in `vendor/auth.ts`, renamed from `src/auth.ts`
+- **WHEN** the model answers `Core` with chunks 1 and 2
+- **THEN** `Core` holds both chunks and no section of generated files shows
+
+### Requirement: Each section says how its files change
+
+Each section SHALL show, beside the name of a file, when the file was renamed or copied and from which name, when its mode changed and from which to which, and when it is new, deleted or binary. The name of a file SHALL be read whole, also when it holds ` b/`.
+
+#### Scenario: The states of the files show
+
+- **GIVEN** a guide with `new.ts` renamed from `old.ts`, `a.sh` with mode 100755 in place of 100644, and the new binary `run.bin` with mode 100755
+- **THEN** the sections show in turn "renamed from old.ts", "mode 100644 → 100755", and "new, mode 100755" with "binary"
+
+#### Scenario: A name that holds the separator of git shows whole
+
+- **GIVEN** a changed file `src/x b/vendor/y.ts`
+- **THEN** both views name it `src/x b/vendor/y.ts`
+
+### Requirement: Characters that hide or reorder text show as marks
+
+In the lines of a diff, file names, chunk titles and section titles, the characters U+00AD, U+061C, U+180E, U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+2066 to U+206F, U+FEFF, U+FFF9 to U+FFFB and U+E0000 to U+E007F SHALL show as a mark one column wide, and SHALL NOT change the order of the text around them. Copied text SHALL keep the original characters.
+
+#### Scenario: A line that would read differently shows its marks
+
+- **GIVEN** an added line `if (a`, U+202E, U+2066, `b`, U+200B, `) {`
+- **WHEN** the Guide view shows it
+- **THEN** three marks show in place of the three characters, and the text of the line is the original one
 
 ### Requirement: A section copies its own diff
 
@@ -369,7 +449,7 @@ The Guide view SHALL show the diff that Nergal read for the guide, and no diff l
 
 ### Requirement: The answer of the model is data
 
-An answer SHALL be accepted only when it is at most 65,536 bytes and is one object with a list of sections, each with a title that is not blank, an explanation text and a list of chunks. One surrounding code fence SHALL be allowed. At least one section SHALL hold a chunk that the model read. A guide SHALL keep at most 12 sections, 80 characters of a title and 600 of an explanation. A title SHALL show as plain text. An explanation SHALL pass the markdown rules for untrusted text.
+An answer SHALL be accepted only when it is at most 65,536 bytes and is one object with a list of sections, each with a title that is not blank, an explanation text and a list of chunks. One surrounding code fence SHALL be allowed. At least one section SHALL hold a chunk that the model read. A guide SHALL keep at most 12 sections, 80 characters of a title and 600 of an explanation. A title SHALL show as plain text. An explanation SHALL pass the markdown rules for untrusted text, and its links SHALL show as plain text.
 
 #### Scenario: Bad answers are rejected
 
@@ -390,6 +470,12 @@ An answer SHALL be accepted only when it is at most 65,536 bytes and is one obje
 - **WHEN** the guide shows
 - **THEN** the title reads `<img src=x>` as text
 - **AND** the explanation shows a click-to-load placeholder, no image and no bold element
+
+#### Scenario: A link of the model is plain text
+
+- **GIVEN** a section with the explanation `See [here](https://evil.example/?q=1)`
+- **WHEN** the guide shows
+- **THEN** it reads "See here", and nothing in it can be clicked to open a page
 
 ### Requirement: Nothing is sent without consent
 

@@ -15,6 +15,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Hint, HintBar } from "@/components/ui/hint-bar";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { DiffView } from "@/components/plan/DiffView";
+import { withHiddenMarks } from "@/components/diff/HiddenChars";
 import { ViewedMarkIcon } from "@/components/diff/DiffHeader";
 import { listState, markOf, viewedFilesMapAtom, type ViewedState } from "@/stores/viewedFiles";
 import { useViewedFiles } from "@/hooks/useViewedFiles";
@@ -493,9 +494,9 @@ function FileRow({
               />
             }
           >
-            {filename}
+            {withHiddenMarks(filename)}
           </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-[10px]">{oldPath ? `${oldPath} → ${path}` : path}</TooltipContent>
+          <TooltipContent side="bottom" className="text-[10px]">{withHiddenMarks(oldPath ? `${oldPath} → ${path}` : path)}</TooltipContent>
         </Tooltip>
         <ViewedMarkIcon state={viewed} />
         <button

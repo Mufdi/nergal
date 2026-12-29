@@ -174,9 +174,9 @@ Tests: `src/components/git/prViewerPanel.test.tsx`. Before the fixes 7 of its ca
 - **M1, the file picker.** Its shortcut works from every zone, and the picker reads its keys in the same handler. Opening it from another zone now moves the zone and the focus to the viewer.
 - **M2.** The viewer takes a newer cache text through `nextShown`, without another read. The panel does it when the full view closes, not while it is covered: nothing can act on it there, and the scenario "A refresh keeps the place" asks each view to keep its own diff while both are open.
 
-## Security fixes: the Rust half (L2, L3, part of M2)
+## Security fixes: the Rust half (L2, L3, and the model input of M2 and M4)
 
-New tests in `src-tauri/src/commands/pr_guide_untrusted_tests.rs`. Four of the six failed on the old code; the other two guard against a fix that goes too far.
+New tests in `src-tauri/src/commands/pr_guide_untrusted_tests.rs`. Five of the seven failed on the old code; the other two guard against a fix that goes too far.
 
 | Finding | Change in `src-tauri/src/commands/pr_guide.rs` | Test |
 |---|---|---|
@@ -184,6 +184,39 @@ New tests in `src-tauri/src/commands/pr_guide_untrusted_tests.rs`. Four of the s
 | L2 | `[chunk n]` in the title, the description, file names and code reaches the model as `(chunk n]`. An index such as `a[chunk + 1]` stays | `a_chunk_marker_of_the_author_does_not_reach_the_model`, `code_that_indexes_with_a_chunk_keeps_its_brackets` |
 | L3 | The name comes from the header lines that hold one name, else from the two equal halves of the `diff --git` line | `a_file_name_with_the_separator_of_the_header_is_read_whole`, `a_changed_line_that_looks_like_a_header_does_not_rename_its_file` |
 | M2 | A renamed file keeps "mode changed" in the model input; the rename used to erase it | `a_renamed_file_keeps_its_other_changes_in_the_input` |
+| M4 | Invisible and bidi characters of the author reach the model as U+FFFD: the list of `src-tauri/src/terminal/alerts.rs` plus the tag letters U+E0000 to U+E007F | `invisible_characters_of_the_author_are_visible_to_the_model` |
 
 - M2 in the viewer: TypeScript reads how each file changed from the diff text, so Rust sends no field for it. The text of the generated section is in `src/lib/prGuide.ts`.
 - Not covered: a title that uses look-alike letters of another alphabet, and a file name that git quotes, which keeps its raw form when only the `diff --git` line names it.
+
+## Review and security fixes: the frontend half
+
+New tests: `src/lib/markdown/previewGuard.test.ts`, `src/lib/prGuideTrust.test.ts`, `src/components/git/prGuideTrust.test.tsx`. Against the code before these fixes, 36 of 67 cases failed, one of them in `prGuideNoWait.test.tsx`, which was changed for a ruling that is now withdrawn and is back to its locked content. The rest are controls that have to pass on both sides. The two `Show less` cases came later: the one that has to scroll failed before its fix, the other is a control.
+
+Locked test changed with the lead's approval: the text of the generated section in `prGuideSections.test.tsx`, because a file name does not prove that a tool wrote the file (M2). Old hash `3308f44ed865c3ffcd524daeb699ccf2a4404ba9`, new hash `bf1db91b98f78b8bba4bb888f49b2b0f3b4ac232`.
+
+| Finding | Change |
+|---|---|
+| Review L3 | A guide that arrives does not scroll while part of the description is in view and the first chunk was active |
+| H1 | `previewGuard.ts` estimates the render time from the shapes that micromark reads again and again. Limit for a description: 300 ms. For a file: 4 seconds, above the old limits, which stay. More than 100 levels of quotes, lists or footnotes is refused in both |
+| M1 | A mark is carried only with the same files without chunks and the same headers |
+| M2 | New text of the generated section, both names of a rename have to match, and each file shows its state |
+| M3 | `G` starts a run only from the viewer, or from no element with the panel zone active. From another control of the panel it only switches the view |
+| M4 | `HiddenChars.tsx` puts each hidden character in a box one column wide. The character stays in the text, so copy, selection and digests do not change. Same list as the model input |
+| Walk, `Show less` | Brings the start of the description into view, without animation, when it is above the visible part |
+| L1, L3, L4, L5 | Frame and label of the description, names read from the lines that hold one name, plain links in an explanation, its own error boundary |
+
+Times in node with production React, best of three, on a loaded machine (the same text varies by a factor of about 2):
+
+| Text | Real | File preview | Description |
+|---|---|---|---|
+| README of 64 KiB | 209 to 308 ms | shows | refused, estimate 477 ms |
+| README of 256 KiB | 1.7 s | shows | over its size limit |
+| Table of 300 rows and 4 columns, 32 KB | 171 to 246 ms | shows | shows |
+| Table of 300 rows and 8 columns, 57 KB | 222 to 355 ms | refused by the limit that existed | refused |
+| 300 commits with links, 34 KB | 99 to 153 ms | shows | shows |
+
+The fuzz script joined random markdown pieces and rendered the largest text that the guard lets through, in runs of one minute. It found shapes that the report does not name, all refused now: nested footnote definitions (12 KB took 24 s), stray `]`, open `<!--`, escaped backticks, words after an open `[`, plain lines after a quote, many quotes, headings underlined with `=` and nested lists. In the last run the slowest text that passed as a description took 410 ms on the loaded machine.
+
+- The estimate is not a proof. A shape that the fuzz did not find can still be slow.
+- Not verified: the look of the marks, the frame and the file states in a webview, and render times in WebKitGTK.

@@ -54,6 +54,17 @@ function noChunkReason(header: string[], renamedFrom: string | null): NoChunkRea
   return null;
 }
 
+/// The new name in a `diff --git` line. Its two names are not separated clearly, because ` b/` can be
+/// part of a name; without a rename both are equal, and that decides. Null for a quoted name.
+function headerName(line: string): string | null {
+  const names = line.slice("diff --git ".length);
+  const name = names.slice((names.length + 1) / 2 + "b/".length);
+  if (names === `a/${name} b/${name}`) return name;
+  return /^a\/.+? b\/(.+)/.exec(names)?.[1] ?? null;
+}
+
+const SINGLE_NAME = /^(?:--- a\/|\+\+\+ b\/|rename to |copy to )([^"].*)$/;
+
 /// Parse a multi-file unified diff (the format `gh pr diff` returns) into a
 /// flat line list and a hunk index. File boundaries are emitted as `file`
 /// rows so the renderer can show "── path/to/file.ts ──" separators.
@@ -79,6 +90,17 @@ export function parsePrDiff(text: string): ParsedDiff {
     section.reason = noChunkReason(header, section.renamedFrom);
   }
 
+  // Only for a file that the header line could name: a quoted one keeps its raw form.
+  function takeName(raw: string) {
+    // Git ends a name that holds a space with a tab.
+    const name = SINGLE_NAME.exec(raw)?.[1].replace(/\t$/, "");
+    if (!name || ownFile !== currentFile) return;
+    ownFile = currentFile = name;
+    sections[sections.length - 1].ownFile = name;
+    const title = lines[lines.length - 1];
+    title.content = title.filePath = name;
+  }
+
   function push(line: DiffLine) {
     lines.push(line);
     if (inHunk) hunks[hunkIndex].body.push(line);
@@ -90,11 +112,11 @@ export function parsePrDiff(text: string): ParsedDiff {
       header = [];
       inHunk = false;
       fileHasHunk = false;
-      const match = raw.match(/diff --git a\/(.+?) b\/(.+)/);
-      ownFile = match ? match[2] : raw.slice("diff --git ".length);
+      const name = headerName(raw);
+      ownFile = name ?? raw.slice("diff --git ".length);
       sections.push({ ownFile, renamedFrom: null, reason: null });
-      if (match) {
-        currentFile = match[2];
+      if (name !== null) {
+        currentFile = name;
         lines.push({
           type: "file",
           content: currentFile,
@@ -118,9 +140,12 @@ export function parsePrDiff(text: string): ParsedDiff {
         raw.startsWith("similarity index") ||
         raw.startsWith("rename from") ||
         raw.startsWith("rename to") ||
+        raw.startsWith("copy from") ||
+        raw.startsWith("copy to") ||
         raw.startsWith("Binary files"))
     ) {
       header.push(raw);
+      takeName(raw);
       const section = sections[sections.length - 1];
       if (section && raw.startsWith("rename from ")) section.renamedFrom = raw.slice("rename from ".length);
       continue;

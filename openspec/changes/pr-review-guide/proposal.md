@@ -75,6 +75,7 @@ Defaults taken by the planner (reversible):
 
 - New: `pr-review-guide`.
 - Modified: `git-panel-v2`, requirement "The PR viewer lists its keys".
+- Modified: `markdown-file-preview`, requirement "Preview limits and failures", found by the security review.
 - Added to `session-summary`: "Text for a model never attaches a local file", found by the security review (FRI-832).
 - Checked and unchanged: `pr-branch-session`, `ship-flow`, `zen-mode`, `keyboard-shortcuts`.
 

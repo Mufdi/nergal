@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { withHiddenMarks } from "@/components/diff/HiddenChars";
 import { holdsSelectionEnd, subscribeLook } from "@/components/diff/heldSelection";
 import { coloursOf, requestDecorations, type SyntaxSpan } from "@/lib/diffHighlight";
 import type { DiffLine, Hunk } from "@/lib/prDiff";
@@ -11,20 +12,20 @@ function syntaxNodes(text: string, spans: SyntaxSpan[], from: number, to: number
     const start = Math.max(span.from, from);
     const end = Math.min(span.to, to);
     if (end <= start) continue;
-    if (start > at) nodes.push(text.slice(at, start));
+    if (start > at) nodes.push(withHiddenMarks(text.slice(at, start)));
     nodes.push(
       <span key={start} data-syntax={span.token}>
-        {text.slice(start, end)}
+        {withHiddenMarks(text.slice(start, end))}
       </span>,
     );
     at = end;
   }
-  if (to > at) nodes.push(text.slice(at, to));
+  if (to > at) nodes.push(withHiddenMarks(text.slice(at, to)));
   return nodes;
 }
 
 function decorate(text: string, spans: SyntaxSpan[], marks: TextSpan[]): ReactNode {
-  if (spans.length === 0 && marks.length === 0) return text;
+  if (spans.length === 0 && marks.length === 0) return withHiddenMarks(text);
   const nodes: ReactNode[] = [];
   let at = 0;
   for (const mark of marks) {

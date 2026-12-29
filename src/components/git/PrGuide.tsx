@@ -85,12 +85,25 @@ export function PrGuide({
   const onSelect = useCallback((chunk: number) => select({ key: prKey, changes, chunk }), [select, prKey, changes]);
   const onToggle = useCallback((chunk: number) => toggle({ key: prKey, changes, chunk }), [toggle, prKey, changes]);
 
-  const placedRef = useRef<number | null>(null);
+  const descriptionRef = useRef<HTMLDivElement>(null);
+  const placedRef = useRef<{ arrivedAt: number; moved: boolean } | null>(null);
   const arrivedAt = shown?.guide.arrivedAt ?? null;
+  const moved = !!shown && shown.active !== shown.guide.order[0];
   // Runs after the effects of the chunks, which still have to see the guide before this one.
   useEffect(() => {
-    if (arrivedAt !== null) placedRef.current = arrivedAt;
-  }, [arrivedAt]);
+    if (arrivedAt !== null) placedRef.current = { arrivedAt, moved };
+  }, [arrivedAt, moved]);
+  /// The view opens at its top, and a guide that arrives leaves a reader of the description there.
+  const staysInPlace = useCallback((arriving: number) => {
+    const placed = placedRef.current;
+    if (!placed) return true;
+    if (placed.arrivedAt === arriving || placed.moved) return false;
+    const description = descriptionRef.current;
+    const scroller = description?.closest("[data-scrollable]");
+    return (
+      !!scroller && description!.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top
+    );
+  }, []);
 
   const errorWords =
     error &&
@@ -100,13 +113,15 @@ export function PrGuide({
 
   return (
     <div className="text-[11px]">
-      <PrGuideDescription
-        key={prKey}
-        prKey={prKey}
-        state={description}
-        translation={translation}
-        onRetry={onRetryDescription}
-      />
+      <div ref={descriptionRef} className="flow-root">
+        <PrGuideDescription
+          key={prKey}
+          prKey={prKey}
+          state={description}
+          translation={translation}
+          onRetry={onRetryDescription}
+        />
+      </div>
       <div className="flex flex-col items-start gap-1.5 border-b border-border/50 px-3 py-2">
         {earlier && (
           <div className="flex flex-wrap items-center gap-2 rounded border border-yellow-500/30 bg-yellow-500/10 px-2 py-1 text-foreground">
@@ -200,7 +215,7 @@ export function PrGuide({
             reviewed={written && section.chunks.length > 0 ? shown.reviewed.has(i) : null}
             onToggleReviewed={() => toggleReviewed({ key: prKey, section: i })}
             translation={translation}
-            placedRef={placedRef}
+            staysInPlace={staysInPlace}
             onSelect={onSelect}
             onToggle={onToggle}
             onOpen={onOpen}

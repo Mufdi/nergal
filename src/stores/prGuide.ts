@@ -1,5 +1,5 @@
 import { atom, type Getter, type Setter } from "jotai";
-import { previewRefusal } from "@/lib/markdown/previewGuard";
+import { isDescriptionTooComplex } from "@/lib/markdown/previewGuard";
 import { generateId, invoke } from "@/lib/tauri";
 import { withBoundedEntry } from "@/lib/boundedRecord";
 import {
@@ -195,7 +195,7 @@ export const readPrDescriptionAtom = atom(
       const { body, cut } = await invoke<{ body: string; cut: boolean }>("get_pr_description", { workspaceId, prNumber });
       if (!current()) return;
       const known = get(prDescriptionMapAtom)[key].shown;
-      const refused = known?.body === body ? known.refused : previewRefusal(body) !== null;
+      const refused = known?.body === body ? known.refused : isDescriptionTooComplex(body);
       save({ shown: { body, cut, refused, readFor: updatedAt }, reading: null });
     } catch {
       if (current()) save({ reading: null, failedFor: updatedAt });

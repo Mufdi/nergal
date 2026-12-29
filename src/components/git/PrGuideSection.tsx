@@ -1,12 +1,14 @@
-import { memo, useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { ChevronRight, Square, SquareCheck } from "lucide-react";
 import { CopyDiffButton, DiffStat } from "@/components/diff/DiffHeader";
 import { DiffRow } from "@/components/diff/DiffRow";
 import { Separator } from "@/components/diff/DiffRows";
+import { withHiddenMarks } from "@/components/diff/HiddenChars";
+import { MarkdownErrorBoundary } from "@/components/plan/MarkdownErrorBoundary";
 import { MarkdownView } from "@/components/plan/MarkdownView";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { DiffChunk } from "@/lib/diffModel";
-import { GUIDE_PAGE_SIZE, pageOf, startsCollapsed, type Guide, type ShownSection } from "@/lib/prGuide";
+import { GUIDE_PAGE_SIZE, fileStates, pageOf, startsCollapsed, type Guide, type ShownSection } from "@/lib/prGuide";
 
 export const GUIDE_BUTTON = "flex h-6 shrink-0 items-center gap-1.5 rounded bg-secondary px-2 text-[10px] font-medium text-foreground/90 hover:bg-secondary/70";
 
@@ -29,8 +31,7 @@ interface GuideSectionViewProps extends ChunkActions {
   reviewed: boolean | null;
   onToggleReviewed: () => void;
   translation: ReadonlyMap<string, string> | undefined;
-  /// The `arrivedAt` of the guide that is already on screen; null before the first one.
-  placedRef: RefObject<number | null>;
+  staysInPlace: (arrivedAt: number) => boolean;
 }
 
 const Explanation = memo(function Explanation({
@@ -40,7 +41,11 @@ const Explanation = memo(function Explanation({
   text: string;
   translation: ReadonlyMap<string, string> | undefined;
 }) {
-  return <MarkdownView content={text} translation={translation} gateRemoteImages />;
+  return (
+    <MarkdownErrorBoundary text={text} fallback={<span className="block px-3 py-2">{text}</span>}>
+      <MarkdownView content={text} translation={translation} gateRemoteImages plainLinks />
+    </MarkdownErrorBoundary>
+  );
 });
 
 function ReviewedButton({ reviewed, onToggle }: { reviewed: boolean; onToggle: () => void }) {
@@ -79,7 +84,7 @@ export function GuideSectionView({
   reviewed,
   onToggleReviewed,
   translation,
-  placedRef,
+  staysInPlace,
   ...actions
 }: GuideSectionViewProps) {
   const open = active !== null;
@@ -92,12 +97,13 @@ export function GuideSectionView({
     () => guide.parts.filter((part) => section.files.includes(part.ownFile)),
     [guide.parts, section.files],
   );
+  const states = useMemo(() => new Map(parts.map((part) => [part.ownFile, fileStates(part)])), [parts]);
 
   return (
     <div role="region" aria-label={title} className="border-b border-border/50">
       <div className="flex items-start gap-1 px-3 pt-2">
         {total === 0 ? (
-          <span className="min-w-0 flex-1 text-[12px] font-medium text-foreground/90 [overflow-wrap:anywhere]">{title}</span>
+          <span className="min-w-0 flex-1 text-[12px] font-medium text-foreground/90 [overflow-wrap:anywhere]">{withHiddenMarks(title)}</span>
         ) : (
           <button
             type="button"
@@ -106,7 +112,7 @@ export function GuideSectionView({
             className="flex min-w-0 flex-1 items-center gap-1 rounded text-left text-[12px] font-medium text-foreground/90 hover:bg-secondary/50"
           >
             <ChevronRight size={10} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-            <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{withHiddenMarks(title)}</span>
           </button>
         )}
         {reviewed !== null && <ReviewedButton reviewed={reviewed} onToggle={onToggleReviewed} />}
@@ -117,7 +123,12 @@ export function GuideSectionView({
       )}
       <div className="flex flex-wrap items-center gap-x-2 px-3 pb-2 pt-1 font-mono text-[10px]">
         {section.files.map((file) => (
-          <span key={file} className="text-muted-foreground [overflow-wrap:anywhere]">{file}</span>
+          <span key={file} className="text-muted-foreground [overflow-wrap:anywhere]">
+            {withHiddenMarks(file)}
+            {states.get(file)?.map((state) => (
+              <span key={state} className="ml-1 rounded bg-secondary px-1 text-foreground">{withHiddenMarks(state)}</span>
+            ))}
+          </span>
         ))}
         <DiffStat adds={section.adds} removes={section.removes} />
       </div>
@@ -150,7 +161,7 @@ export function GuideSectionView({
             active={n === active}
             first={n === guide.order[0]}
             arrivedAt={guide.arrivedAt}
-            placedRef={placedRef}
+            staysInPlace={staysInPlace}
             collapsed={collapsed[n] ?? atStart?.has(n) ?? false}
             mark={
               guide.notRead.has(n)
@@ -172,7 +183,7 @@ interface GuideChunkProps extends ChunkActions {
   active: boolean;
   first: boolean;
   arrivedAt: number;
-  placedRef: RefObject<number | null>;
+  staysInPlace: (arrivedAt: number) => boolean;
   collapsed: boolean;
   mark: string | null;
 }
@@ -184,7 +195,7 @@ const GuideChunk = memo(function GuideChunk({
   active,
   first,
   arrivedAt,
-  placedRef,
+  staysInPlace,
   collapsed,
   mark,
   onSelect,
@@ -197,12 +208,10 @@ const GuideChunk = memo(function GuideChunk({
     const clicked = clickedRef.current;
     clickedRef.current = false;
     if (!active) return;
-    const untouched = first && placedRef.current !== arrivedAt;
-    // The view opens at its top, where the description is, unless the reader had a place.
-    if (untouched && placedRef.current === null) return;
+    if (first && staysInPlace(arrivedAt)) return;
     // Centering a clicked chunk would move it away from the pointer.
-    headerRef.current?.scrollIntoView({ behavior: "smooth", block: clicked || untouched ? "nearest" : "center" });
-  }, [active, first, arrivedAt, placedRef]);
+    headerRef.current?.scrollIntoView({ behavior: "smooth", block: clicked || first ? "nearest" : "center" });
+  }, [active, first, arrivedAt, staysInPlace]);
 
   const select = useCallback(() => {
     clickedRef.current = !active;
@@ -213,7 +222,7 @@ const GuideChunk = memo(function GuideChunk({
     <>
       {showFile && (
         <div className="border-t border-border/30 px-3 py-1 font-mono text-[11px] text-foreground/85 [overflow-wrap:anywhere]">
-          {hunk.ownFile}
+          {withHiddenMarks(hunk.ownFile)}
         </div>
       )}
       <div role="group" aria-label={`Chunk ${number}`} aria-current={active ? "true" : undefined} className="font-mono">

@@ -46,6 +46,32 @@ export interface Guide {
   arrivedAt: number;
 }
 
+/// The lines of a part above its first chunk, without those that change when only the text does.
+/// A file without a chunk keeps all of them: its `index` line is the only trace of its content.
+function headerOf(part: ModelSection): string {
+  const lines = part.text.split("\n");
+  const first = lines.findIndex((line) => line.startsWith("@@"));
+  if (first < 0) return part.text;
+  return lines.slice(0, first).filter((line) => !/^(?:(?:dis)?similarity )?index /.test(line)).join("\n");
+}
+
+/// What a part changes besides its lines, in words.
+export function fileStates(part: ModelSection): string[] {
+  const header = headerOf(part);
+  const value = (name: string) => new RegExp(`^${name} (.*)$`, "m").exec(header)?.[1];
+  const states: string[] = [];
+  const add = (from: string | undefined, words: (value: string) => string) => {
+    if (from !== undefined) states.push(words(from));
+  };
+  add(value("rename from"), (from) => `renamed from ${from}`);
+  add(value("copy from"), (from) => `copied from ${from}`);
+  add(value("new file mode"), (mode) => (mode === "100644" ? "new" : `new, mode ${mode}`));
+  add(value("deleted file mode"), () => "deleted");
+  add(value("old mode"), (old) => `mode ${old} → ${value("new mode")}`);
+  if (/^(?:Binary files |GIT binary patch)/m.test(header)) states.push("binary");
+  return states;
+}
+
 export interface PrGuideEntry {
   guide: Guide;
   active: number;
@@ -91,7 +117,13 @@ function arrange(
   // The gap counts from the previous chunk of the file, which a section can show elsewhere.
   const hunks = model.chunks.map((chunk) => ({ ...chunk, gap: 0 }));
   const numbers = hunks.map((_, i) => i + 1);
-  const generated = numbers.filter((n) => isGeneratedFile(hunks[n - 1].ownFile));
+  // By both names, or a rename into `vendor/` would move the code of the project out of sight.
+  const byTool = new Set(
+    model.sections
+      .filter(({ ownFile, renamedFrom }) => isGeneratedFile(ownFile) && (!renamedFrom || isGeneratedFile(renamedFrom)))
+      .map(({ ownFile }) => ownFile),
+  );
+  const generated = numbers.filter((n) => byTool.has(hunks[n - 1].ownFile));
   const apart = generated.length < hunks.length ? generated : [];
   const used = new Set(apart);
   const sections: ShownSection[] = [];
@@ -115,7 +147,7 @@ function arrange(
         {
           kind: "generated",
           title: "Generated and lock files",
-          explanation: "Files that a tool writes.",
+          explanation: "Grouped by file name only. Check them too.",
           chunks: apart,
         },
         hunks,
@@ -176,7 +208,19 @@ export function entryAt(guide: Guide, place: ChangesPlace | undefined): PrGuideE
   return entry;
 }
 
-/// Sections of `next` whose every chunk was in a reviewed section with exactly the same content.
+/// Per file, all of its headers, and whether it changes without a chunk.
+function fileHeaders(guide: Guide): Map<string, { header: string; bare: boolean }> {
+  const chunked = new Set(guide.hunks.map((hunk) => hunk.ownFile));
+  const headers = new Map<string, { header: string; bare: boolean }>();
+  for (const part of guide.parts) {
+    const header = (headers.get(part.ownFile)?.header ?? "") + headerOf(part);
+    headers.set(part.ownFile, { header, bare: !chunked.has(part.ownFile) });
+  }
+  return headers;
+}
+
+/// Sections of `next` that hold nothing new: every chunk was in a reviewed section with exactly the
+/// same content, with the same files without chunks beside them, and no file changed its header.
 export function carryReviewed(previous: PrGuideEntry | undefined, next: Guide): Set<number> {
   if (!previous || previous.reviewed.size === 0) return new Set();
   const before = contentKeys(previous.guide.hunks);
@@ -184,9 +228,25 @@ export function carryReviewed(previous: PrGuideEntry | undefined, next: Guide): 
     [...previous.reviewed].flatMap((i) => previous.guide.sections[i].chunks.map((n) => before[n - 1])),
   );
   const after = contentKeys(next.hunks);
+  const headersBefore = fileHeaders(previous.guide);
+  const headersAfter = fileHeaders(next);
+  const sources = [...previous.reviewed].map((i) => {
+    const { chunks, files } = previous.guide.sections[i];
+    return { keys: new Set(chunks.map((n) => before[n - 1])), bare: files.filter((f) => headersBefore.get(f)?.bare) };
+  });
+  const sameFiles = ({ chunks, files }: ShownSection) => {
+    const keys = chunks.map((n) => after[n - 1]);
+    const seen = new Set(sources.filter((s) => keys.some((key) => s.keys.has(key))).flatMap((s) => s.bare));
+    const bare = files.filter((file) => headersAfter.get(file)?.bare);
+    return (
+      bare.length === seen.size &&
+      bare.every((file) => seen.has(file)) &&
+      files.every((file) => headersAfter.get(file)?.header === headersBefore.get(file)?.header)
+    );
+  };
   return new Set(
     next.sections.flatMap((section, i) =>
-      section.chunks.length > 0 && section.chunks.every((n) => done.has(after[n - 1])) ? [i] : [],
+      section.chunks.length > 0 && section.chunks.every((n) => done.has(after[n - 1])) && sameFiles(section) ? [i] : [],
     ),
   );
 }

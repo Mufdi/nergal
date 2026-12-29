@@ -30,6 +30,8 @@ interface MarkdownViewProps {
   /// and rendered inline — a bare <img src> to that CDN 401s. First-party CDN,
   /// so these auto-load; every other remote host still obeys `gateRemoteImages`.
   linearAssets?: boolean;
+  /// When true, links show as their text: a model wrote them, and an address can carry data out.
+  plainLinks?: boolean;
   translation?: ReadonlyMap<string, string>;
 }
 
@@ -129,8 +131,9 @@ const MarkdownBody = memo(function MarkdownBody({
   onWikilinkNavigate,
   gateRemoteImages,
   linearAssets,
+  plainLinks,
   translation,
-}: Required<Pick<MarkdownViewProps, "content" | "gateRemoteImages" | "linearAssets">> &
+}: Required<Pick<MarkdownViewProps, "content" | "gateRemoteImages" | "linearAssets" | "plainLinks">> &
   Pick<MarkdownViewProps, "onWikilinkNavigate" | "translation">) {
   const obsidianPlugin = useObsidianRemarkPlugin();
   return (
@@ -178,6 +181,7 @@ const MarkdownBody = memo(function MarkdownBody({
         code: MarkdownCode,
         pre: CodeBlock,
         a: ({ href, children, ...props }: ComponentPropsWithoutRef<"a">) => {
+          if (plainLinks) return <span>{children}</span>;
           if (isObsidianHref(href)) {
             return (
               <a
@@ -236,7 +240,7 @@ const MarkdownBody = memo(function MarkdownBody({
   );
 });
 
-export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = false, linearAssets = false, translation }: MarkdownViewProps) {
+export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = false, linearAssets = false, plainLinks = false, translation }: MarkdownViewProps) {
   const reading = useAtomValue(readingMarkdownAtom);
   return (
     <div className={MARKDOWN_CONTAINER_CLASS} data-markdown-view>
@@ -246,6 +250,7 @@ export function MarkdownView({ content, onWikilinkNavigate, gateRemoteImages = f
           onWikilinkNavigate={onWikilinkNavigate}
           gateRemoteImages={gateRemoteImages}
           linearAssets={linearAssets}
+          plainLinks={plainLinks}
           translation={translation}
         />
       </div>

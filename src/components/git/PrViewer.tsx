@@ -56,6 +56,7 @@ import { owningSession, usePrBranchOpen } from "@/components/git/prBranchSession
 import { confirm } from "@/lib/confirm";
 import { escapeHtml } from "@/lib/escapeHtml";
 import { mergeAfterConfirm, prViewerKeyAction } from "@/lib/prViewerKeys";
+import { withHiddenMarks } from "@/components/diff/HiddenChars";
 import { appStore } from "@/stores/jotaiStore";
 import { leaderPendingAtom } from "@/stores/leader";
 import { focusZoneAtom } from "@/stores/shortcuts";
@@ -731,6 +732,15 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     else setViewMode({ key: prKey, view: next });
   }
 
+  /// A key that was pressed on another part of the panel is no consent to send code to a model.
+  function isOwnKey(target: Node | null): boolean {
+    const own = containerRef.current;
+    if (!own || !target) return false;
+    // Without a focused element, or with the panel itself focused, the zone tells whose key it is.
+    return own.contains(target)
+      || (target.contains(own) && (inZen || appStore.get(focusZoneAtom) === "panel"));
+  }
+
   function openInDiff(chunk: number | undefined) {
     showView("diff");
     if (!guideShown || chunk === undefined) return;
@@ -859,7 +869,8 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         }
         case "toggle-view":
           if (inGuide) openInDiff(guideShown?.active);
-          else showView("guide");
+          else if (isOwnKey(target)) showView("guide");
+          else setViewMode({ key: prKey, view: "guide" });
           return;
         case "hunk-next":
           if (inGuide) stepGuideChunk({ ...guideTarget, step: 1 });
@@ -1248,7 +1259,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                             ? "text-muted-foreground"
                             : "text-foreground/80"
                       }`}>
-                        {fp}
+                        {withHiddenMarks(fp)}
                       </span>
                       <ViewedMarkIcon state={viewed} />
                       {stats && (

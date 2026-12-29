@@ -16,6 +16,7 @@ import { useAtomValue } from "jotai";
 import { ChevronRight } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DiffRow } from "@/components/diff/DiffRow";
+import { withHiddenMarks } from "@/components/diff/HiddenChars";
 import { diffMetrics, diffProbe, type DiffViewport } from "@/components/diff/diffMetrics";
 import { itemKeyAt } from "@/components/diff/diffSelection";
 import { useDiffSelection } from "@/components/diff/useDiffSelection";
@@ -141,7 +142,7 @@ export function Separator({ chunk, active, collapsed, onSelect, slot, onToggle }
         />
       )}
       <span className={`truncate text-[10px] ${active ? "text-foreground" : "text-foreground/70"}`}>
-        {chunkTitle(chunk)}
+        {withHiddenMarks(chunkTitle(chunk))}
       </span>
       {chunk.gap > 0 && (
         <span className="ml-2 shrink-0 text-[10px] text-muted-foreground/60">

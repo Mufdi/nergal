@@ -11,7 +11,7 @@ df638a41d7a94ed00bc00ed9563c5930de38faba  src-tauri/src/commands/pr_guide_descri
 af13306ba0d6b9184a7199323bb9036744b56c2f  src/components/git/prGuideReviewTwo.test.tsx
 a902dd0b99628e0555992f6d878bdab497f62b7b  src/test/prGuideNextTauri.ts
 d6db42252cb9e541cd98ca33bf9fcc7f8ae772a6  src/test/prGuideNextWorld.tsx
-3308f44ed865c3ffcd524daeb699ccf2a4404ba9  src/components/git/prGuideSections.test.tsx
+bf1db91b98f78b8bba4bb888f49b2b0f3b4ac232  src/components/git/prGuideSections.test.tsx
 4104ff7783704791e228dac848226cec7d303add  src/components/git/prGuideNoWait.test.tsx
 5e61ace6a60f8d04a7bbfa620fd288479007552b  src/components/git/prGuideDescription.test.tsx
 b38b88da75716a660f255f15ffcfb08d4f234d6c  src/components/git/prGuideAuto.test.tsx

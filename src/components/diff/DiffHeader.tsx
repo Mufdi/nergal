@@ -1,6 +1,7 @@
 import { useSetAtom } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
 import { Check, CircleDot, Copy, Square, SquareCheck } from "lucide-react";
+import { withHiddenMarks } from "@/components/diff/HiddenChars";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ModelSection } from "@/lib/diffModel";
 import { toastsAtom } from "@/stores/toast";
@@ -13,11 +14,11 @@ function PathParts({ path, nameClass = "" }: { path: string; nameClass?: string 
     <>
       {cut > 0 && (
         <span data-diff-folder className="w-0 max-w-max grow truncate text-muted-foreground">
-          {path.slice(0, cut)}
+          {withHiddenMarks(path.slice(0, cut))}
         </span>
       )}
       <span data-diff-name className={`min-w-0 truncate ${nameClass}`}>
-        {path.slice(cut)}
+        {withHiddenMarks(path.slice(cut))}
       </span>
     </>
   );

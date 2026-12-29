@@ -59,6 +59,27 @@ fn set_a_plain_key() {
 }
 
 #[test]
+fn agent_control_sets_the_toast_border() {
+    let env = env();
+    let old: crate::config::Config = serde_json::from_value({
+        let mut value = serde_json::to_value(read_config(&env.config_path)).unwrap();
+        value.as_object_mut().unwrap().remove("toast_accent_border");
+        value
+    })
+    .unwrap();
+    assert!(old.toast_accent_border);
+
+    set_with(
+        &env,
+        &Recorder::default(),
+        json!({"key": "toast_accent_border", "value": false}),
+    )
+    .unwrap();
+
+    assert!(!read_config(&env.config_path).toast_accent_border);
+}
+
+#[test]
 fn a_value_of_the_wrong_type_is_invalid_and_writes_nothing() {
     let env = env();
     let before = read_config(&env.config_path).panel_glow;

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { activeActivityAtom, activityDrawerOpenAtom, clearActivityAtom } from "@/stores/activity";
 import { openTabAction, expandRightPanelAtom } from "@/stores/rightPanel";
@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/tooltip";
 import { X, Zap, ChevronDown, ChevronRight, Search, Trash2 } from "lucide-react";
 import { rowKeyAction } from "./rowKeyAction";
+import { TasksMiniPanel, keepFocusInDrawer } from "./TasksMiniPanel";
+import { activeSessionTasksAtom, clearCompletedTasksAtom, removeTaskAtom } from "@/stores/tasks";
 
 const TYPE_COLORS: Record<ActivityEntry["type"], string> = {
   tool_use: "bg-blue-500",
@@ -82,6 +84,10 @@ function buildRows(list: ActivityEntry[]): Row[] {
   return rows;
 }
 
+function rowsIn(root: HTMLElement, list: "events" | "tasks"): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(`[data-nav-list='${list}'] [data-nav-item]`));
+}
+
 export function ActivityDrawer() {
   const entries = useAtomValue(activeActivityAtom);
   const isOpen = useAtomValue(activityDrawerOpenAtom);
@@ -96,6 +102,37 @@ export function ActivityDrawer() {
   const [activeTypes, setActiveTypes] = useState<Set<ActivityEntry["type"]>>(new Set());
   const rootRef = useRef<HTMLDivElement>(null);
   const wasOpenRef = useRef(false);
+  const tasks = useAtomValue(activeSessionTasksAtom);
+  const clearCompleted = useSetAtom(clearCompletedTasksAtom);
+  const removeTask = useSetAtom(removeTaskAtom);
+  const cursorTaskRef = useRef<string | null>(null);
+  const tasksBeforeRef = useRef(tasks);
+
+  const moveCursor = useCallback((next: HTMLElement | undefined) => {
+    for (const it of rootRef.current?.querySelectorAll("[data-nav-selected]") ?? []) {
+      it.removeAttribute("data-nav-selected");
+    }
+    next?.setAttribute("data-nav-selected", "true");
+    next?.scrollIntoView({ block: "nearest" });
+    cursorTaskRef.current = next?.dataset.taskId ?? null;
+  }, []);
+
+  // A task can also go by a click, the leader chord or the agent, so the cursor follows the list
+  // and not the key that emptied its row.
+  useLayoutEffect(() => {
+    const before = tasksBeforeRef.current;
+    tasksBeforeRef.current = tasks;
+    const root = rootRef.current;
+    const id = cursorTaskRef.current;
+    if (!root || !id || tasks.some((t) => t.id === id)) return;
+    const alive = new Set(tasks.map((t) => t.id));
+    const at = before.findIndex((t) => t.id === id);
+    const next =
+      before.slice(at + 1).find((t) => alive.has(t.id)) ??
+      before.slice(0, Math.max(at, 0)).reverse().find((t) => alive.has(t.id));
+    const row = rowsIn(root, "tasks").find((r) => r.dataset.taskId === next?.id);
+    moveCursor(row ?? rowsIn(root, "events")[0]);
+  }, [tasks, moveCursor]);
 
   // Return focus to the terminal when the drawer closes so the keyboard flow
   // isn't orphaned on <body> (canonical close-focus pattern).
@@ -119,18 +156,23 @@ export function ActivityDrawer() {
       if (!root) return;
       root.focus({ preventScroll: true });
       if (root.querySelector("[data-nav-selected='true']")) return;
-      root.querySelector<HTMLElement>("[data-nav-item]")?.setAttribute("data-nav-selected", "true");
+      moveCursor(rowsIn(root, "events")[0] ?? rowsIn(root, "tasks")[0]);
     }, 50);
     return () => clearTimeout(t);
-  }, [isOpen]);
+  }, [isOpen, moveCursor]);
 
   // Keyboard nav, scoped to the drawer zone (patterns.md §1/§8/§10, mirroring
-  // ClickUpPanel): ↑/↓ move a data-nav-selected cursor over rows (scroll
-  // follows); Enter opens the cursor row's file, toggles a group, or expands a detail row (rowKeyAction); ↑ from
-  // the first row jumps to the filter chips; ←/→ move across chips when one is
-  // focused, or expand/collapse a group header; c clears.
+  // ClickUpPanel). The listener is on the drawer and not on `window`: the panels
+  // that act on a bare letter listen there, and they must not act on one the
+  // drawer took. ↑/↓ move a data-nav-selected cursor over rows (scroll follows);
+  // Enter opens the cursor row's file, toggles a group, or expands a detail row
+  // (rowKeyAction); ↑ from the first event jumps to the filter chips; ←/→ move
+  // across chips when one is focused, expand/collapse a group header, or cross
+  // between events and tasks; c clears the list that holds the cursor; d deletes
+  // the selected task.
   useEffect(() => {
-    if (!isOpen) return;
+    const root = rootRef.current;
+    if (!isOpen || !root) return;
     function toggleGroupKey(k: string) {
       setExpandedGroups((prev) => {
         const n = new Set(prev);
@@ -147,19 +189,35 @@ export function ActivityDrawer() {
         return n;
       });
     }
-    function onKey(e: KeyboardEvent) {
-      const target = e.target as HTMLElement | null;
-      if (!target?.closest("[data-focus-zone='activity']")) return;
-      const root = rootRef.current;
-      if (!root) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
       const inField = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
 
-      // c → clear (bare letter, not while typing in the search box).
-      if (!inField && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.code === "KeyC") {
-        e.preventDefault();
-        clearActivity();
+      const bare = !inField && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+      if (bare && (e.code === "KeyC" || e.code === "KeyD")) {
+        e.stopPropagation();
+        const task = root.querySelector<HTMLElement>("[data-nav-list='tasks'] [data-nav-selected='true']");
+        if (e.code === "KeyC") {
+          e.preventDefault();
+          // The cursor moves to the events when the tasks are gone, so a held key would clear both.
+          if (e.repeat) return;
+          if (!task) {
+            clearActivity();
+            return;
+          }
+          keepFocusInDrawer(task.closest<HTMLElement>("[data-nav-list]"));
+          clearCompleted();
+        } else if (task?.dataset.taskId) {
+          e.preventDefault();
+          // No confirm protects a task, so a held key deletes one and not the list.
+          if (e.repeat) return;
+          keepFocusInDrawer(task);
+          removeTask(task.dataset.taskId);
+        }
         return;
       }
+
+      if ((e.code === "Enter" || e.code === "Space") && target.closest("[data-nav-list='tasks'] button")) return;
 
       // Filter chips: ←/→ move between them, ↓ drops to the list.
       if (target.closest("[data-header-action]")) {
@@ -167,12 +225,10 @@ export function ActivityDrawer() {
         const i = chips.indexOf(target.closest("[data-header-action]") as HTMLElement);
         if (e.code === "ArrowDown") {
           e.preventDefault();
-          const first = root.querySelector<HTMLElement>("[data-nav-item]");
+          const first = rowsIn(root, "events")[0];
           if (first) {
             root.focus({ preventScroll: true });
-            for (const it of root.querySelectorAll("[data-nav-selected]")) it.removeAttribute("data-nav-selected");
-            first.setAttribute("data-nav-selected", "true");
-            first.scrollIntoView({ block: "nearest" });
+            moveCursor(first);
           }
           return;
         }
@@ -195,13 +251,11 @@ export function ActivityDrawer() {
       if (inField) {
         if (e.code === "ArrowDown") {
           e.preventDefault();
-          const first = root.querySelector<HTMLElement>("[data-nav-item]");
+          const first = rowsIn(root, "events")[0];
           if (first) {
             (target as HTMLElement).blur();
             root.focus({ preventScroll: true });
-            for (const it of root.querySelectorAll("[data-nav-selected]")) it.removeAttribute("data-nav-selected");
-            first.setAttribute("data-nav-selected", "true");
-            first.scrollIntoView({ block: "nearest" });
+            moveCursor(first);
           }
         } else if (e.code === "ArrowUp") {
           e.preventDefault();
@@ -210,25 +264,26 @@ export function ActivityDrawer() {
         return;
       }
 
-      const items = Array.from(root.querySelectorAll<HTMLElement>("[data-nav-item]"));
-      if (items.length === 0) return;
+      const events = rowsIn(root, "events");
+      const tasks = rowsIn(root, "tasks");
+      if (events.length === 0 && tasks.length === 0) return;
       const selected = root.querySelector<HTMLElement>("[data-nav-selected='true']");
+      const inTasks = selected ? tasks.includes(selected) : events.length === 0;
+      const items = inTasks ? tasks : events;
       const idx = selected ? items.indexOf(selected) : -1;
 
       if (e.code === "ArrowDown" || e.code === "ArrowUp") {
         e.preventDefault();
-        if (e.code === "ArrowUp" && idx === 0) {
+        if (e.code === "ArrowUp" && idx === 0 && !inTasks) {
           // Top of the list → the filter row, landing on the search input.
-          selected?.removeAttribute("data-nav-selected");
+          moveCursor(undefined);
           root.querySelector<HTMLInputElement>("input")?.focus();
           return;
         }
         const next = e.code === "ArrowDown"
           ? (idx === -1 ? 0 : (idx + 1) % items.length)
           : (idx === -1 ? items.length - 1 : (idx - 1 + items.length) % items.length);
-        for (const it of items) it.removeAttribute("data-nav-selected");
-        items[next].setAttribute("data-nav-selected", "true");
-        items[next].scrollIntoView({ block: "nearest" });
+        moveCursor(items[next]);
         return;
       }
 
@@ -254,17 +309,28 @@ export function ActivityDrawer() {
         return;
       }
 
-      if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && selected?.dataset.groupKey) {
-        e.preventDefault();
-        const expanded = selected.dataset.navExpanded === "true";
-        if ((e.code === "ArrowLeft" && expanded) || (e.code === "ArrowRight" && !expanded)) {
-          toggleGroupKey(selected.dataset.groupKey);
+      if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
+        const left = e.code === "ArrowLeft";
+        if (inTasks) {
+          if (!left && events.length > 0) {
+            e.preventDefault();
+            moveCursor(events[0]);
+          }
+          return;
+        }
+        const groupKey = selected?.dataset.groupKey;
+        if (groupKey && left === (selected.dataset.navExpanded === "true")) {
+          e.preventDefault();
+          toggleGroupKey(groupKey);
+        } else if (left && tasks.length > 0) {
+          e.preventDefault();
+          moveCursor(tasks[0]);
         }
       }
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, sessionId, openTab, setExpand, clearActivity]);
+    root.addEventListener("keydown", onKey);
+    return () => root.removeEventListener("keydown", onKey);
+  }, [isOpen, sessionId, openTab, setExpand, clearActivity, clearCompleted, removeTask, moveCursor]);
 
   if (!isOpen) return null;
 
@@ -453,105 +519,110 @@ export function ActivityDrawer() {
         </button>
       </div>
 
-      {/* Filters: search + per-type toggles */}
-      <div className="flex items-center gap-2 border-b border-border/30 px-3 py-1">
-        <div className="flex items-center gap-1 rounded bg-background/60 px-1.5">
-          <Search className="size-2.5 shrink-0 text-muted-foreground/50" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter…"
-            className="h-5 w-24 bg-transparent text-[10px] text-foreground outline-none placeholder:text-muted-foreground/50"
-          />
-        </div>
-        <div className="flex items-center gap-0.5 overflow-x-auto scrollbar-none">
-          {TYPE_ORDER.map((t) => {
-            const active = activeTypes.has(t);
-            return (
-              <button
-                key={t}
-                type="button"
-                data-header-action
-                onClick={() => toggleType(t)}
-                className={`flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[9px] outline-none transition-colors focus:ring-1 focus:ring-inset focus:ring-primary/70 ${
-                  active ? "bg-secondary text-foreground" : "text-muted-foreground/50 hover:text-foreground"
-                }`}
-              >
-                <span className={`size-1.5 rounded-full ${TYPE_COLORS[t]}`} aria-hidden="true" />
-                {t.replace("_", " ")}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Timeline strip (all entries, overview) */}
-      {entries.length > 1 && (
-        <div className="flex h-5 items-center gap-0.5 overflow-x-auto border-b border-border/30 px-3 scrollbar-none">
-          {entries.map((entry) => (
-            <Tooltip key={entry.id}>
-              <TooltipTrigger
-                render={
-                  <div
-                    className={`size-1.5 flex-shrink-0 rounded-full ${TYPE_COLORS[entry.type]} opacity-70`}
-                  />
-                }
+      <div className="flex min-h-0 flex-1">
+        <TasksMiniPanel />
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Filters: search + per-type toggles */}
+          <div className="flex items-center gap-2 border-b border-border/30 px-3 py-1">
+            <div className="flex items-center gap-1 rounded bg-background/60 px-1.5">
+              <Search className="size-2.5 shrink-0 text-muted-foreground/50" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter…"
+                className="h-5 w-24 bg-transparent text-[10px] text-foreground outline-none placeholder:text-muted-foreground/50"
               />
-              <TooltipContent className="max-w-md break-all">{entry.message}</TooltipContent>
-            </Tooltip>
-          ))}
-        </div>
-      )}
-
-      {/* Event list */}
-      <div className="flex-1 overflow-y-auto">
-        {rows.length === 0 ? (
-          <div className="flex h-full items-center justify-center">
-            <p className="text-xs text-muted-foreground">
-              {entries.length === 0 ? "No activity yet" : "No matching activity"}
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-px px-2 py-1">
-            {rows.map((row) => {
-              if (row.kind === "single") return entryRow(row.entry);
-              const expanded = expandedGroups.has(row.key);
-              return (
-                <div key={row.key} className="rounded">
+            </div>
+            <div className="flex items-center gap-0.5 overflow-x-auto scrollbar-none">
+              {TYPE_ORDER.map((t) => {
+                const active = activeTypes.has(t);
+                return (
                   <button
+                    key={t}
                     type="button"
-                    data-nav-item
-                    data-group-key={row.key}
-                    data-nav-expanded={expanded}
-                    onClick={() => toggleGroup(row.key)}
-                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-secondary/50"
+                    data-header-action
+                    onClick={() => toggleType(t)}
+                    className={`flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[9px] outline-none transition-colors focus:ring-1 focus:ring-inset focus:ring-primary/70 ${
+                      active ? "bg-secondary text-foreground" : "text-muted-foreground/50 hover:text-foreground"
+                    }`}
                   >
-                    {expanded ? (
-                      <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
-                    ) : (
-                      <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="size-1.5 shrink-0 rounded-full bg-blue-500" aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate text-left font-mono text-[10px] text-foreground">
-                      {basename(row.file)}
-                    </span>
-                    <span className="shrink-0 text-[9px] text-muted-foreground">{row.entries.length} calls</span>
-                    {row.totalMs > 0 && (
-                      <span className="shrink-0 text-[9px] tabular-nums text-muted-foreground/60">
-                        {formatDuration(row.totalMs)}
-                      </span>
-                    )}
+                    <span className={`size-1.5 rounded-full ${TYPE_COLORS[t]}`} aria-hidden="true" />
+                    {t.replace("_", " ")}
                   </button>
-                  {expanded && (
-                    <div className="ml-3 border-l border-border/30">
-                      {row.entries.map((e) => entryRow(e, true))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        )}
+
+          {/* Timeline strip (all entries, overview) */}
+          {entries.length > 1 && (
+            <div className="flex h-5 items-center gap-0.5 overflow-x-auto border-b border-border/30 px-3 scrollbar-none">
+              {entries.map((entry) => (
+                <Tooltip key={entry.id}>
+                  <TooltipTrigger
+                    render={
+                      <div
+                        className={`size-1.5 flex-shrink-0 rounded-full ${TYPE_COLORS[entry.type]} opacity-70`}
+                      />
+                    }
+                  />
+                  <TooltipContent className="max-w-md break-all">{entry.message}</TooltipContent>
+                </Tooltip>
+              ))}
+            </div>
+          )}
+
+          {/* Event list */}
+          <div data-nav-list="events" className="min-h-0 flex-1 overflow-y-auto">
+            {rows.length === 0 ? (
+              <div className="flex h-full items-center justify-center">
+                <p className="text-xs text-muted-foreground">
+                  {entries.length === 0 ? "No activity yet" : "No matching activity"}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-px px-2 py-1">
+                {rows.map((row) => {
+                  if (row.kind === "single") return entryRow(row.entry);
+                  const expanded = expandedGroups.has(row.key);
+                  return (
+                    <div key={row.key} className="rounded">
+                      <button
+                        type="button"
+                        data-nav-item
+                        data-group-key={row.key}
+                        data-nav-expanded={expanded}
+                        onClick={() => toggleGroup(row.key)}
+                        className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-secondary/50"
+                      >
+                        {expanded ? (
+                          <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+                        ) : (
+                          <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
+                        )}
+                        <span className="size-1.5 shrink-0 rounded-full bg-blue-500" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate text-left font-mono text-[10px] text-foreground">
+                          {basename(row.file)}
+                        </span>
+                        <span className="shrink-0 text-[9px] text-muted-foreground">{row.entries.length} calls</span>
+                        {row.totalMs > 0 && (
+                          <span className="shrink-0 text-[9px] tabular-nums text-muted-foreground/60">
+                            {formatDuration(row.totalMs)}
+                          </span>
+                        )}
+                      </button>
+                      {expanded && (
+                        <div className="ml-3 border-l border-border/30">
+                          {row.entries.map((e) => entryRow(e, true))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
     </TooltipProvider>

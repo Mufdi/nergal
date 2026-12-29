@@ -125,7 +125,8 @@ This is §8 — see there for the full guard contract. Used by ClickUp
 (`P` pin · `O` open in Obsidian), and plan/spec review
 (`A` approve · `R` revise · `C` comment · `X` clear, confirm-gated), and the
 sidebar (`R` rename · `D` delete · `X` clear chats, on the keyboard-selected
-session row only). Bare-letter
+session row only), and the activity drawer (`C` clears the list that holds the
+cursor, `D` deletes the selected task in the tasks mini panel). Bare-letter
 verbs are **NOT** registry entries; their affordance is the tooltip advertising
 the letter (§6). **Entering** an engaged state keeps a modifier (annotation mode
 is `Ctrl+Shift+H`) because it's triggered from *outside* the engaged surface;
@@ -535,6 +536,17 @@ be deleted, and a held `D` does nothing, so it never reaches another panel's `D`
 (stash drop, branch delete, worktree deny). A pending leader chord keeps the key.
 An open confirmation dialog stops bare keys from reaching the panels behind it.
 Canonical: `sidebarRowKeys.ts` and `ConfirmHost.tsx`.
+
+**Activity drawer: two lists, one zone.** The tasks mini panel sits at the left of
+the event list, and each list is a `data-nav-list` container. `↑`/`↓` stay in the
+list that holds the cursor, `←` goes from the events to the first task (an open
+group closes first) and `→` goes back to the first event. `C` clears the completed
+tasks or the timeline, and `D` deletes the selected task without a confirm, once
+per press. The listener is on the drawer itself and stops `C` and `D`, so the
+panels that listen on `window` do not act on them; the drawer is no zone of
+`focusZoneAtom`, so the sidebar skips its selected-row `D`/`R` while the drawer
+has the keys. A `D` with the mouse over a sidebar row still belongs to that row.
+Canonical: `ActivityDrawer.tsx` and `TasksMiniPanel.tsx`.
 
 **Where surface-override handlers live (the §1.1 "surface override" level):** the
 canonical home is a **component-local window handler** in the surface itself —

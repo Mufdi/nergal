@@ -1811,7 +1811,7 @@ function textSizeOptions(surface: TextSurface, current: number) {
   return values.sort((a, b) => a - b).map((value) => ({ value: String(value), label: `${value}${unit}` }));
 }
 
-function AppearanceSection({
+export function AppearanceSection({
   config,
   setConfig,
   handleTextChange,
@@ -2088,6 +2088,20 @@ function AppearanceSection({
         <label htmlFor="setting-panel_glow" className="flex flex-col gap-0.5 cursor-pointer">
           <span className="font-medium">Panel glow</span>
           <span className="text-xs text-muted-foreground">Wrap the active panel border with a soft accent-color halo (Hyprland-style).</span>
+        </label>
+      </div>
+
+      <div className="flex items-start gap-3 text-sm">
+        <Switch
+          id="setting-toast_accent_border"
+          checked={config.toast_accent_border}
+          onCheckedChange={(v) => handleToggleChange("toast_accent_border", v)}
+          aria-label="Toast accent border"
+          className="mt-0.5"
+        />
+        <label htmlFor="setting-toast_accent_border" className="flex flex-col gap-0.5 cursor-pointer">
+          <span className="font-medium">Toast accent border</span>
+          <span className="text-xs text-muted-foreground">Give toasts the border color of the active panel, so they stand out.</span>
         </label>
       </div>
 

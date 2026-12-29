@@ -13,7 +13,15 @@ const ICONS: Record<string, { Icon: typeof Info; className: string }> = {
 
 const FOCUS_RING = "outline-none focus:ring-2 focus:ring-inset focus:ring-ring";
 
-export function Toaster({ position, children }: { position: ToasterPosition; children?: ReactNode }) {
+export function Toaster({
+  position,
+  accentBorder,
+  children,
+}: {
+  position: ToasterPosition;
+  accentBorder: boolean;
+  children?: ReactNode;
+}) {
   // Must be the effect of the provider's parent: the provider subscribes in its own effect, which
   // runs after those of its children and before this one.
   useEffect(() => {
@@ -33,14 +41,14 @@ export function Toaster({ position, children }: { position: ToasterPosition; chi
           position.endsWith("left") ? "left-3 items-start" : "right-3 items-end",
         )}
       >
-        <ToastRegion />
+        <ToastRegion accentBorder={accentBorder} />
         {children}
       </div>
     </Toast.Provider>
   );
 }
 
-function ToastRegion() {
+function ToastRegion({ accentBorder }: { accentBorder: boolean }) {
   const { toasts } = Toast.useToastManager();
   const region = useRef<HTMLDivElement>(null);
 
@@ -80,7 +88,8 @@ function ToastRegion() {
               aria-modal={undefined}
               inert={toast.transitionStatus === "ending" || undefined}
               className={cn(
-                "nergal-toast flex w-full shrink-0 items-start gap-2 rounded-lg border border-border bg-popover p-2.5 text-popover-foreground shadow-lg",
+                "nergal-toast flex w-full shrink-0 items-start gap-2 rounded-lg bg-popover p-2.5 text-popover-foreground shadow-lg",
+                accentBorder ? "border-2 border-primary" : "border border-border",
                 FOCUS_RING,
               )}
             >

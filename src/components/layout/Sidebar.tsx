@@ -56,7 +56,6 @@ import { sessionColorMapAtom, NEUTRAL_SESSION_COLOR } from "@/stores/sessionColo
 import { leaderPendingAtom } from "@/stores/leader";
 import { invoke } from "@/lib/tauri";
 import * as terminalService from "@/components/terminal/terminalService";
-import { TasksIsland } from "@/components/tasks/TasksIsland";
 import { NergalLogo, NergalN } from "@/components/layout/NergalLogo";
 import { canDeleteSession } from "@/lib/sessionDelete";
 import {
@@ -323,8 +322,7 @@ export function Sidebar({ collapsed }: SidebarProps) {
         <div className="flex min-h-0 flex-1 flex-col gap-1">
           {/* `min-h-0` lets the workspaces card shrink below its content
               height — without it, a sidebar with many sessions grows past
-              the viewport and pushes TasksIsland off-screen instead of
-              activating the inner overflow-y-auto. */}
+              the viewport instead of activating the inner overflow-y-auto. */}
           <div className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border-2 ${borderClass} bg-card ${dotGridClass} nergal-panel-focus`}>
             <div className="flex h-20 shrink-0 items-center px-3 pt-2">
               <NergalLogo />
@@ -346,8 +344,6 @@ export function Sidebar({ collapsed }: SidebarProps) {
               )}
             </div>
           </div>
-
-          <TasksIsland />
         </div>
       )}
 

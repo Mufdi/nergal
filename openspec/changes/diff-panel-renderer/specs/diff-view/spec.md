@@ -84,7 +84,7 @@ Copying a selection that touches diff lines SHALL give the text of every line be
 
 ### Requirement: The ends and the side of a copied selection
 
-In split the clipboard SHALL hold only one side: that of the cell where the selection starts, or else the new side (right). The highlight SHALL show the same side. A row without that side SHALL add nothing. An end inside the code of that side counts at its character. Any other end counts by its place: before that code it is the start of the row, after it the end of the row. When one end lies outside the diff, it counts as the edge of what is on screen at the copy: the last row that shows when it lies after the diff, and the first one when it lies before. It SHALL NOT pass the other end. A selection with both ends outside the diff, around all of it, counts as the whole diff. An end inside the diff counts in full, also when it is scrolled away.
+In split the clipboard SHALL hold only one side: that of the cell where the selection starts, or else the new side (right). The highlight SHALL show the same side. A row without that side SHALL add nothing. An end inside the code of that side counts at its character. Any other end counts by its place: before that code it is the start of the row, after it the end of the row. When one end lies outside the diff, it counts as the edge of what is on screen at the copy: the last row that shows when it lies after the diff, and the first one when it lies before. It SHALL NOT pass the other end. A selection with both ends outside the diff, around all of it, counts as the whole diff. An end inside the diff counts in full, also when it is scrolled away. While a drag that began in the diff is outside it, its end SHALL stay on that edge row and follow the scroll, so the highlight shows what will be copied and nothing outside the diff is highlighted by it.
 
 #### Scenario: Split copies one side
 
@@ -108,6 +108,14 @@ In split the clipboard SHALL hold only one side: that of the cell where the sele
 - **WHEN** the user selects from the start of line 5 to the second separator and copies
 - **THEN** the clipboard holds the 2,996 lines from `line 5` to `line 3000`
 - **AND** with the end of the diff on screen, a selection from the start of line 5 to a point after the diff gives 2,997 lines, ending with `tail`
+
+#### Scenario: A drag that leaves the diff keeps its end on the rows that show
+
+- **GIVEN** a chunk of 3,000 lines `line n` in a view 720 px high at scroll 0, with 39 lines on screen
+- **WHEN** a drag from the start of line 1 goes below the diff
+- **THEN** the selection ends at the end of `line 39`
+- **AND** after a scroll to 1,828 px with the button still down it ends at the end of `line 140`
+- **AND** after the button is released a scroll to 3,628 px leaves it there, and copy gives lines 1 to 140
 
 #### Scenario: A drag out of the view stops at the rows on screen
 

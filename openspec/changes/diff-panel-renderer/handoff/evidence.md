@@ -213,3 +213,13 @@ All 41 failures are in the `prGuide{Auto,Description,NoWait,Sections,Translate}`
 - Decision (orchestrator): an end outside the list counts as the edge of what is on screen at the copy. It replaces "an end outside the list is the list end". Both ends outside still means the whole diff, so `Ctrl+A` copies all. No locked test changed.
 - Header: the PR header already wraps (`flex-wrap`, added after the walked build), so nothing is pushed out of view.
 - Header layout checked in headless Chromium with the built CSS, not in WebKitGTK: at 260, 390, 520 and 900 px the file name is whole, the folders are cut first and no button leaves the header.
+
+## Fix from the deb12 walk (2026-12-29)
+
+A drag from the list to the status bar left the rows without highlight and highlighted the status bar words; the copy was right.
+
+- Cause: with the selection's end held on a node outside the list, WebKit does not paint the rows that mount while it autoscrolls. The anchor stays in the document.
+- Rejected: `user-select: none` outside the list during the drag. WebKit then puts the end on the content element, and the copy became the whole file with no highlight.
+- Red: the new drag test in `diffWalk.test.tsx` failed (`expected undefined to be 'line 39'`); 9 passed.
+- Green: `tsc` exit 0; `npx vitest run --maxWorkers=3 diff Diff git plan zen lib` 1997 passed, 1 failed ("a renamed file of the Files list names its old path", work in progress of another change).
+- WebKitGTK 4.0 page in the windowless sandbox, real `DiffRows` between a header and a footer: drag down to the footer and up to the header (rows highlighted through the autoscroll, footer and header clean), drag out and back, split, Shift+click, Ctrl+A (still the whole page, copy gives the whole file), triple click on the last row of a block (unchanged).

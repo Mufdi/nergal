@@ -265,7 +265,7 @@ export function DiffRows({
     if (!el) return { first: 0, end: 0 };
     return lineRowsBetween(table, el.scrollTop, el.scrollTop + diffMetrics.viewport(el).height);
   };
-  const { lockSide } = useDiffSelection({ contentRef, items, split, activeView, onScreen });
+  const { lockSide, startDrag, keepInList } = useDiffSelection({ contentRef, items, split, activeView, onScreen });
 
   // The DOM clamps scrollTop as soon as the content shrinks, so the place to restore is kept here.
   const topRef = useRef(0);
@@ -380,9 +380,11 @@ export function DiffRows({
     const top = el.scrollTop;
     topRef.current = top;
     const next = rangeAt(top);
-    if (next.length === mounted.length && next.every((item, i) => item === mounted[i])) return;
-    // Committed before the frame is painted, or the new area shows blank.
-    flushSync(() => setView((current) => ({ ...current, top })));
+    if (next.length !== mounted.length || next.some((item, i) => item !== mounted[i])) {
+      // Committed before the frame is painted, or the new area shows blank.
+      flushSync(() => setView((current) => ({ ...current, top })));
+    }
+    keepInList();
   }
 
   const content: ReactNode[] = [];
@@ -439,6 +441,7 @@ export function DiffRows({
         ref={contentRef}
         onMouseDown={(e) => {
           if (!e.shiftKey) lockSide(e.target as Node);
+          if (e.button === 0) startDrag();
         }}
         data-diff-content
         role="region"

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { Provider } from "jotai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DiffPath } from "@/components/diff/DiffHeader";
@@ -113,6 +113,44 @@ describe("a selection end outside the list", () => {
     drag(endOf("line 120"), before());
 
     expect(copied()).toEqual(lines(101, 120));
+  });
+
+  const focusInRow = () => {
+    const node = window.getSelection()!.focusNode!;
+    return (node instanceof Element ? node : node.parentElement!).closest("[data-diff-code]");
+  };
+
+  // The highlight is the selection, so a drag has to leave its end on a row that shows.
+  it("keeps the end of a drag on the last row on screen", async () => {
+    installMetrics({ height: 720 });
+    renderDiff({ filePath: "a.ts", diff: long });
+    await painted();
+
+    drag(startOf("line 1"), after());
+
+    expect(focusInRow()?.textContent).toBe("line 39");
+    scrollDiff(28 + 100 * 18);
+    expect(focusInRow()?.textContent).toBe("line 140");
+
+    fireEvent.mouseUp(document.body);
+    scrollDiff(28 + 200 * 18);
+    expect(focusInRow()?.textContent).toBe("line 140");
+    expect(copied()).toEqual(lines(1, 140));
+  });
+
+  it("leaves a selection made without a drag where it is", async () => {
+    installMetrics({ height: 720 });
+    renderDiff({ filePath: "a.ts", diff: long });
+    await painted();
+    const start = startOf("line 1");
+
+    act(() => {
+      window.getSelection()!.setBaseAndExtent(start.node, 0, document.body, document.body.childNodes.length);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+
+    expect(window.getSelection()!.focusNode).toBe(document.body);
+    expect(copied()).toEqual(lines(1, 39));
   });
 
   it("is the whole file when the selection encloses the list", async () => {

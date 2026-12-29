@@ -79,6 +79,8 @@
 - [x] 12.3 Use `DiffRow` in `PrGuide.tsx` with marks and colours; delete `PrDiffRow.tsx`.
 - [x] 12.4 Test (Red), from the deb11 walk: "A drag out of the view stops at the rows on screen", "Another file starts at its line starts", "The folder gives way first"
 - [x] 12.5 Take an end outside the list from the rows on screen; reset `scrollLeft` on another source; let folders and the old name give way in both headers.
+- [x] 12.6 Test (Red), from the deb12 walk: "A drag that leaves the diff keeps its end on the rows that show"
+- [x] 12.7 While a drag that began in the list is outside it, move the selection's end to the edge row on screen, again on each scroll; stop at mouseup.
 
 ## 13. Verification
 

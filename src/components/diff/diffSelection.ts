@@ -22,6 +22,35 @@ export function cellSideAt(content: Element, node: Node | null | undefined): Cop
   return cell?.getAttribute("data-diff-cell") === "old" ? "old" : "new";
 }
 
+export interface SelectionPoint {
+  node: Node;
+  offset: number;
+}
+
+/// The outer end of the mounted line row number `row`, counted like the boundaries of the model.
+export function edgePoint(
+  content: Element,
+  items: DiffItem[],
+  row: number,
+  below: boolean,
+): SelectionPoint | null {
+  const side = content.getAttribute("data-copy-side");
+  let at = 0;
+  for (const item of items) {
+    if (item.kind !== "block") continue;
+    for (const [i, { kind }] of item.rows.entries()) {
+      if (kind === "separator" || at++ !== row) continue;
+      const block = [...content.querySelectorAll("[data-diff-item]")].find(
+        (el) => el.getAttribute("data-diff-item") === item.key,
+      );
+      const element = block?.children[i];
+      const code = element?.querySelector(side ? `[data-diff-code="${side}"]` : "[data-diff-code]") ?? element;
+      return code ? { node: code, offset: below ? code.childNodes.length : 0 } : null;
+    }
+  }
+  return null;
+}
+
 /// Text of the selection, built from the model so that unmounted rows are included.
 /// Null when the selection touches no code of this diff.
 export function selectionText(

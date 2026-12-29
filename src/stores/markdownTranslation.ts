@@ -1,5 +1,12 @@
 import { atom, type Getter, type Setter } from "jotai";
-import { acceptAnswer, collectPassages, isTooLong, planRequests } from "@/lib/markdown/translation";
+import {
+  acceptAnswer,
+  collectPassages,
+  collectPiecePassages,
+  isTooLong,
+  planRequests,
+  type TranslationPiece,
+} from "@/lib/markdown/translation";
 import { generateId, invoke } from "@/lib/tauri";
 import { sessionScopedMapAtom } from "./sessionScope";
 
@@ -95,20 +102,27 @@ export const staleTranslationAtom = atom(null, (get, set, doc: TranslationDoc) =
   write(set, doc, entry.phase === "failed" ? null : { phase: "changed" });
 });
 
-export const toggleTranslationAtom = atom(null, (get, set, doc: TranslationDoc, content: string) => {
+/// `pieces` are the texts that `content` joins, for a document that is shown in parts.
+export const toggleTranslationAtom = atom(null, (get, set, doc: TranslationDoc, content: string, pieces?: TranslationPiece[]) => {
   const entry = entryOf(get, doc);
   const current = entry && entry.phase !== "changed" && entry.content === content ? entry : undefined;
   if (current?.phase === "ready") write(set, doc, { ...current, phase: "shown" });
   else if (current && current.phase !== "failed") set(dropTranslationAtom, doc);
-  else void run(get, set, doc, content);
+  else void run(get, set, doc, content, pieces);
 });
 
-async function run(get: Getter, set: Setter, doc: TranslationDoc, content: string): Promise<void> {
+async function run(
+  get: Getter,
+  set: Setter,
+  doc: TranslationDoc,
+  content: string,
+  pieces: TranslationPiece[] | undefined,
+): Promise<void> {
   cancelJob(entryOf(get, doc));
   const fail = (error: TranslationError) => write(set, doc, { phase: "failed", content, error });
   let passages: string[];
   try {
-    passages = collectPassages(content);
+    passages = pieces ? collectPiecePassages(pieces) : collectPassages(content);
   } catch {
     // The parser overflows on very deep nesting; its message could quote the document.
     return fail({ code: "unreadable" });

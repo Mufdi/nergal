@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
+import type { TranslationPiece } from "@/lib/markdown/translation";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import {
   dropTranslationAtom,
@@ -17,7 +18,11 @@ interface Options {
   docId: string | null;
   /// Text of the last successful read; null while the view shows no rendered document.
   loaded: { docId: string; text: string } | null;
+  /// The texts that `loaded.text` joins, for a document that is shown in parts.
+  pieces?: TranslationPiece[];
   sessionId: string | null;
+  /// False while another view of the same document answers the shortcut.
+  listens?: boolean;
   /// The view's own annotation mode for this document.
   annotating?: boolean;
   /// Takes the focus when the controls go away while holding it.
@@ -28,7 +33,15 @@ function annotationToolbar(): Element | null {
   return document.querySelector("[data-annotation-toolbar]");
 }
 
-export function useTranslation({ docId, loaded, sessionId, annotating = false, fallbackRef }: Options) {
+export function useTranslation({
+  docId,
+  loaded,
+  pieces,
+  sessionId,
+  listens = true,
+  annotating = false,
+  fallbackRef,
+}: Options) {
   const entries = useAtomValue(translationEntriesAtom);
   const memory = useAtomValue(translationMemoryAtom);
   const toggle = useSetAtom(toggleTranslationAtom);
@@ -57,11 +70,11 @@ export function useTranslation({ docId, loaded, sessionId, annotating = false, f
   });
 
   function press() {
-    if (doc && text !== null) toggle(doc, text);
+    if (doc && text !== null) toggle(doc, text, pieces);
   }
 
   useEffect(() => {
-    if (!doc || text === null) return;
+    if (!listens || !doc || text === null) return;
     document.addEventListener(TOGGLE_TRANSLATION_EVENT, press);
     return () => document.removeEventListener(TOGGLE_TRANSLATION_EVENT, press);
   });

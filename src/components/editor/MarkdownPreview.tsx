@@ -1,8 +1,10 @@
-import { Component, useMemo, type ReactNode, type Ref } from "react";
+import { useMemo, type ReactNode, type Ref } from "react";
+import { MarkdownErrorBoundary } from "@/components/plan/MarkdownErrorBoundary";
 import { MarkdownView } from "@/components/plan/MarkdownView";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
-import { fenceFrontmatter, previewRefusal, type MarkdownMode } from "@/lib/markdownPreview";
+import { previewRefusal } from "@/lib/markdown/previewGuard";
+import { fenceFrontmatter, type MarkdownMode } from "@/lib/markdownPreview";
 import { withHint } from "@/lib/shortcutHint";
 
 const MODES: { mode: MarkdownMode; label: string }[] = [
@@ -59,23 +61,6 @@ function PreviewNotice({ text }: { text: string }) {
   );
 }
 
-// Deeply nested markdown overflows the stack, and without this the whole workspace is replaced.
-class PreviewErrorBoundary extends Component<{ text: string; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-
-  componentDidUpdate(previous: { text: string }) {
-    if (this.state.failed && previous.text !== this.props.text) this.setState({ failed: false });
-  }
-
-  render() {
-    return this.state.failed ? <PreviewNotice text="This file could not be previewed." /> : this.props.children;
-  }
-}
-
 export function MarkdownPreview({
   text,
   ref,
@@ -101,7 +86,9 @@ export function MarkdownPreview({
       data-scrollable
       className="absolute inset-0 overflow-auto bg-card outline-none"
     >
-      <PreviewErrorBoundary text={text}>{content}</PreviewErrorBoundary>
+      <MarkdownErrorBoundary text={text} fallback={<PreviewNotice text="This file could not be previewed." />}>
+        {content}
+      </MarkdownErrorBoundary>
     </div>
   );
 }

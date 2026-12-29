@@ -1,4 +1,7 @@
-import { parsePrDiff, type Hunk } from "@/lib/prDiff";
+import { buildDiffModel, type DiffChunk, type DiffModel, type ModelSection } from "@/lib/diffModel";
+import { isGeneratedFile } from "@/lib/generatedFiles";
+import type { TranslationPiece } from "@/lib/markdown/translation";
+import type { Hunk } from "@/lib/prDiff";
 
 export const GUIDE_PAGE_SIZE = 100;
 const EXPANDED_LINES_MAX = 1_500;
@@ -18,7 +21,11 @@ export interface GuideResult {
   description_cut?: boolean;
 }
 
+export type SectionKind = "model" | "other" | "changes" | "generated";
+
 export interface ShownSection extends GuideSection {
+  /// Only the text of a `model` section comes from the model.
+  kind: SectionKind;
   files: string[];
   adds: number;
   removes: number;
@@ -27,16 +34,39 @@ export interface ShownSection extends GuideSection {
 /// Chunk numbers count the `@@` lines of the diff from 1; `hunks[n - 1]` is chunk `n`.
 export interface Guide {
   head: string;
-  hunks: Hunk[];
+  hunks: DiffChunk[];
+  /// The raw parts of this diff, one per file. The Diff view can already hold newer ones.
+  parts: ModelSection[];
   sections: ShownSection[];
   order: number[];
   partlyRead: Set<number>;
   notRead: Set<number>;
   descriptionCut: boolean;
+  /// 0 for the changes of the Diff view, which no model wrote.
   arrivedAt: number;
 }
 
-function shownSection(section: GuideSection, hunks: Hunk[], bareFiles: string[] = []): ShownSection {
+export interface PrGuideEntry {
+  guide: Guide;
+  active: number;
+  /// Chunks the user expanded or collapsed; the others keep the start state of their page.
+  collapsed: Record<number, boolean>;
+  /// Indexes of `guide.sections`.
+  reviewed: ReadonlySet<number>;
+}
+
+/// The place of the reader in the changes of the Diff view, by content, because each viewer can
+/// hold another diff.
+export interface ChangesPlace {
+  active: string | null;
+  toggled: Record<string, boolean>;
+}
+
+function shownSection(
+  section: GuideSection & { kind: SectionKind },
+  hunks: Hunk[],
+  bareFiles: string[] = [],
+): ShownSection {
   const files = new Set<string>();
   let adds = 0;
   let removes = 0;
@@ -51,34 +81,149 @@ function shownSection(section: GuideSection, hunks: Hunk[], bareFiles: string[] 
   return { ...section, files: [...files], adds, removes };
 }
 
-export function buildGuide(result: GuideResult, arrivedAt: number): Guide {
-  // The text after the last line break would read as one more context line.
-  const { hunks, bareFiles } = parsePrDiff(result.diff.replace(/\n$/, ""));
-  const notRead = new Set(result.not_read);
-  const used = new Set<number>();
+/// Every chunk of `model` lands in exactly one section, whatever `wanted` names.
+function arrange(
+  model: DiffModel,
+  wanted: GuideSection[],
+  notRead: ReadonlySet<number>,
+  rest: { kind: SectionKind; title: string },
+): Pick<Guide, "hunks" | "parts" | "sections" | "order"> {
+  // The gap counts from the previous chunk of the file, which a section can show elsewhere.
+  const hunks = model.chunks.map((chunk) => ({ ...chunk, gap: 0 }));
+  const numbers = hunks.map((_, i) => i + 1);
+  const generated = numbers.filter((n) => isGeneratedFile(hunks[n - 1].ownFile));
+  const apart = generated.length < hunks.length ? generated : [];
+  const used = new Set(apart);
   const sections: ShownSection[] = [];
-  for (const section of result.sections) {
-    const chunks = section.chunks.filter((n) => {
+  for (const { title, explanation, chunks: named } of wanted) {
+    const chunks = named.filter((n) => {
       if (!Number.isInteger(n) || n < 1 || n > hunks.length || notRead.has(n) || used.has(n)) return false;
       used.add(n);
       return true;
     });
-    if (chunks.length > 0) sections.push(shownSection({ ...section, chunks }, hunks));
+    if (chunks.length > 0) sections.push(shownSection({ kind: "model", title, explanation, chunks }, hunks));
   }
-  const other = hunks.map((h) => h.index + 1).filter((n) => !used.has(n));
-  if (other.length > 0 || bareFiles.length > 0) {
-    sections.push(shownSection({ title: "Other changes", explanation: "", chunks: other }, hunks, bareFiles));
+  const withChunks = new Set(hunks.map((h) => h.ownFile));
+  const bareFiles = model.sections.map((s) => s.ownFile).filter((file) => !withChunks.has(file));
+  const left = numbers.filter((n) => !used.has(n));
+  if (left.length > 0 || bareFiles.length > 0) {
+    sections.push(shownSection({ ...rest, explanation: "", chunks: left }, hunks, bareFiles));
   }
+  if (apart.length > 0) {
+    sections.push(
+      shownSection(
+        {
+          kind: "generated",
+          title: "Generated and lock files",
+          explanation: "Files that a tool writes.",
+          chunks: apart,
+        },
+        hunks,
+      ),
+    );
+  }
+  return { hunks, parts: model.sections, sections, order: sections.flatMap((s) => s.chunks) };
+}
+
+export function buildGuide(result: GuideResult, arrivedAt: number): Guide {
+  const notRead = new Set(result.not_read);
   return {
+    ...arrange(buildDiffModel(result.diff), result.sections, notRead, { kind: "other", title: "Other changes" }),
     head: result.head,
-    hunks,
-    sections,
-    order: sections.flatMap((s) => s.chunks),
     partlyRead: new Set(result.partly_read),
     notRead,
     descriptionCut: result.description_cut === true,
     arrivedAt,
   };
+}
+
+export function buildAllChanges(model: DiffModel): Guide {
+  return {
+    ...arrange(model, [], new Set(), { kind: "changes", title: "All changes" }),
+    head: "",
+    partlyRead: new Set(),
+    notRead: new Set(),
+    descriptionCut: false,
+    arrivedAt: 0,
+  };
+}
+
+const keysOfHunks = new WeakMap<Hunk[], string[]>();
+
+/// One key per chunk: its file, its exact lines and its position among equal chunks of that file.
+/// Line numbers are left out, so code that only moved keeps its key.
+export function contentKeys(hunks: Hunk[]): string[] {
+  const known = keysOfHunks.get(hunks);
+  if (known) return known;
+  const seen = new Map<string, number>();
+  const keys = hunks.map((hunk) => {
+    const text = JSON.stringify([hunk.ownFile, hunk.body.map((l) => [l.type, l.content, l.noNewline === true])]);
+    const position = seen.get(text) ?? 0;
+    seen.set(text, position + 1);
+    return `${position}:${text}`;
+  });
+  keysOfHunks.set(hunks, keys);
+  return keys;
+}
+
+export function entryAt(guide: Guide, place: ChangesPlace | undefined): PrGuideEntry {
+  const entry: PrGuideEntry = { guide, active: guide.order[0] ?? 0, collapsed: {}, reviewed: new Set() };
+  if (!place) return entry;
+  contentKeys(guide.hunks).forEach((key, i) => {
+    if (key === place.active) entry.active = i + 1;
+    if (key in place.toggled) entry.collapsed[i + 1] = place.toggled[key];
+  });
+  return entry;
+}
+
+/// Sections of `next` whose every chunk was in a reviewed section with exactly the same content.
+export function carryReviewed(previous: PrGuideEntry | undefined, next: Guide): Set<number> {
+  if (!previous || previous.reviewed.size === 0) return new Set();
+  const before = contentKeys(previous.guide.hunks);
+  const done = new Set(
+    [...previous.reviewed].flatMap((i) => previous.guide.sections[i].chunks.map((n) => before[n - 1])),
+  );
+  const after = contentKeys(next.hunks);
+  return new Set(
+    next.sections.flatMap((section, i) =>
+      section.chunks.length > 0 && section.chunks.every((n) => done.has(after[n - 1])) ? [i] : [],
+    ),
+  );
+}
+
+/// Indexes of the sections that hold a chunk. A section that only names files is no stop.
+export function sectionStops(guide: Guide): number[] {
+  return guide.sections.flatMap((section, i) => (section.chunks.length > 0 ? [i] : []));
+}
+
+export function chunkBeside(guide: Guide, chunk: number, step: -1 | 1): number {
+  return guide.order[guide.order.indexOf(chunk) + step] ?? chunk;
+}
+
+export function sectionStartBeside(guide: Guide, chunk: number, step: -1 | 1): number {
+  const stops = sectionStops(guide);
+  const next = stops[stops.indexOf(sectionIndexOf(guide, chunk)) + step];
+  return next === undefined ? chunk : guide.sections[next].chunks[0];
+}
+
+export function isChunkCollapsed({ guide, collapsed }: PrGuideEntry, chunk: number): boolean {
+  const section = guide.sections[sectionIndexOf(guide, chunk)];
+  if (!section) return false;
+  return collapsed[chunk] ?? startsCollapsed(guide, pageOf(section, chunk).chunks).has(chunk);
+}
+
+/// The texts one press translates: never a text of Nergal, so that two viewers with other diffs
+/// hold the same document, and never a description that the view refuses to show.
+export function translatablePieces(
+  guide: Guide | undefined,
+  description: { body: string; refused: boolean } | null,
+): TranslationPiece[] {
+  const pieces: TranslationPiece[] = [];
+  if (description && !description.refused) pieces.push({ text: description.body });
+  for (const section of guide?.sections ?? []) {
+    if (section.kind === "model") pieces.push({ text: section.title, plain: true }, { text: section.explanation });
+  }
+  return pieces.filter((piece) => piece.text.trim() !== "");
 }
 
 export function readInFull(guide: Guide): number {

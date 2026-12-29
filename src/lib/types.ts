@@ -50,6 +50,7 @@ export interface Config {
   panel_focus_pulse: boolean;
   panel_glow: boolean;
   toast_accent_border: boolean;
+  pr_guide_auto: boolean;
   claude_keep_sessions_in_terminal: boolean;
   scratchpad_path: string | null;
   default_agent: string | null;

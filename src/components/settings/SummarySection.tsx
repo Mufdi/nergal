@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { useAtom, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@/lib/tauri";
+import { configAtom, configBaselineAtom } from "@/stores/config";
 import { translationLanguageRequestAtom } from "@/stores/markdownTranslation";
 import { toastsAtom } from "@/stores/toast";
 import { Switch } from "@/components/ui/switch";
@@ -32,6 +33,10 @@ export function SummarySection() {
   const [loaded, setLoaded] = useState(false);
   const [language, setLanguage] = useState("");
   const languageRef = useRef<HTMLInputElement>(null);
+  const guideAuto = useAtomValue(configAtom).pr_guide_auto;
+  const setConfig = useSetAtom(configAtom);
+  const setBaseline = useSetAtom(configBaselineAtom);
+  const savingGuideAuto = useRef(false);
   const [languageRequested, setLanguageRequested] = useAtom(translationLanguageRequestAtom);
 
   useEffect(() => {
@@ -77,6 +82,25 @@ export function SummarySection() {
       await persist(next);
     } catch {
       setBackend(prev); // rollback
+    }
+  }
+
+  // Saved at once like the switches above, so that turning it off never waits for the Save button.
+  async function pickGuideAuto(on: boolean) {
+    // Two writes in flight could land out of order.
+    if (savingGuideAuto.current) return;
+    savingGuideAuto.current = true;
+    setConfig((prev) => ({ ...prev, pr_guide_auto: on }));
+    try {
+      await invoke("save_config", { config: { pr_guide_auto: on } });
+      setBaseline((prev) => ({ ...prev, pr_guide_auto: on }));
+      // The dialog can close before the write lands, and closing puts the old value back.
+      setConfig((prev) => ({ ...prev, pr_guide_auto: on }));
+    } catch (e) {
+      setConfig((prev) => ({ ...prev, pr_guide_auto: !on }));
+      setToasts({ message: "Summaries", description: String(e), type: "error" });
+    } finally {
+      savingGuideAuto.current = false;
     }
   }
 
@@ -129,9 +153,9 @@ export function SummarySection() {
       <div className="space-y-1">
         <h3 className="text-sm font-medium">AI summaries model</h3>
         <p className="text-xs text-muted-foreground">
-          Writes a short recap of each session. The same model translates documents and writes pull
-          request guides, only when you ask, and gets the text it works on. Off by default. The two
-          options below exclude each other.
+          Writes a short recap of each session. The same model translates documents when you ask, and
+          writes pull request guides. It gets the text it works on. Off by default. The two options
+          below exclude each other.
         </p>
       </div>
 
@@ -230,6 +254,25 @@ export function SummarySection() {
           </Button>
         </div>
       )}
+
+      <div className="flex items-start gap-3 text-sm">
+        <Switch
+          id="summary-pr-guide-auto"
+          checked={guideAuto}
+          onCheckedChange={(on) => void pickGuideAuto(on)}
+          disabled={backend === "off"}
+          aria-label="Write the guide when I open it"
+          className="mt-1"
+        />
+        <label htmlFor="summary-pr-guide-auto" className="flex flex-col gap-0.5 cursor-pointer">
+          <span className="font-medium">Write the guide when I open it</span>
+          <span className="text-xs text-muted-foreground">
+            Switching a pull request to its Guide view sends the title, the description and the diff
+            to this model. When off, only the Write guide button does. Needs one of the options
+            above.
+          </span>
+        </label>
+      </div>
 
       <div className="space-y-1">
         <label htmlFor="translation-language" className="text-sm font-medium">

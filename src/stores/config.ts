@@ -30,6 +30,7 @@ const DEFAULT_CONFIG: Config = {
   panel_focus_pulse: false,
   panel_glow: false,
   toast_accent_border: true,
+  pr_guide_auto: true,
   claude_keep_sessions_in_terminal: true,
   scratchpad_path: null,
   default_agent: null,

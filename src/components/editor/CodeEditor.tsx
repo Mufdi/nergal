@@ -5,9 +5,9 @@ import {
   FOCUS_FILE_VIEW_EVENT,
   fenceFrontmatter,
   isMarkdownPath,
-  previewRefusal,
   setMarkdownMode,
 } from "@/lib/markdownPreview";
+import { previewRefusal } from "@/lib/markdown/previewGuard";
 import { TranslateButton, TranslationNotice } from "@/components/plan/TranslationControls";
 import { useTranslation } from "@/hooks/useTranslation";
 import { tabStateMapAtom } from "@/stores/rightPanel";

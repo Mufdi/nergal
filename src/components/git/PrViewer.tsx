@@ -78,18 +78,33 @@ import {
 } from "@/stores/viewedFiles";
 import { PrDraftNote, PrSavedNote } from "@/components/git/PrNotes";
 import { fetchPrDiff } from "@/lib/prDiffFetch";
-import { isEarlierGuide, locateChunk } from "@/lib/prGuide";
+import {
+  buildAllChanges,
+  entryAt,
+  isEarlierGuide,
+  locateChunk,
+  sectionIndexOf,
+  sectionStops,
+  translatablePieces,
+} from "@/lib/prGuide";
+import { TranslateButton, TranslationNotice } from "@/components/plan/TranslationControls";
+import { useTranslation } from "@/hooks/useTranslation";
 import { PrGuide } from "@/components/git/PrGuide";
 import {
+  prChangesPlaceMapAtom,
+  prDescriptionMapAtom,
   prGuideErrorMapAtom,
   prGuideJobMapAtom,
   prGuideMapAtom,
   prViewModeMapAtom,
+  readPrDescriptionAtom,
   selectGuideChunkAtom,
   setPrViewModeAtom,
   stepGuideChunkAtom,
   stepGuideSectionAtom,
+  switchToGuideAtom,
   toggleGuideChunkAtom,
+  toggleGuideReviewedAtom,
   type PrViewMode,
 } from "@/stores/prGuide";
 import { withHint } from "@/lib/shortcutHint";
@@ -189,12 +204,20 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   const guideRunning = !!useAtomValue(prGuideJobMapAtom)[prKey];
   const guideError = useAtomValue(prGuideErrorMapAtom)[prKey];
   const prList = useAtomValue(prsCacheMapAtom)[workspaceId];
-  const listedHead = prList?.data.find((p) => p.number === prNumber)?.head_ref_oid;
+  const listed = prList?.data.find((p) => p.number === prNumber);
+  const listedHead = listed?.head_ref_oid;
   const guideEarlier = !!guideEntry && isEarlierGuide(guideEntry.guide, listedHead, prList?.fetchedAt ?? 0);
   const selectGuideChunk = useSetAtom(selectGuideChunkAtom);
   const stepGuideChunk = useSetAtom(stepGuideChunkAtom);
   const stepGuideSection = useSetAtom(stepGuideSectionAtom);
   const toggleGuideChunk = useSetAtom(toggleGuideChunkAtom);
+  const toggleGuideReviewed = useSetAtom(toggleGuideReviewedAtom);
+  const switchToGuide = useSetAtom(switchToGuideAtom);
+  const changesPlace = useAtomValue(prChangesPlaceMapAtom)[prKey];
+  const description = useAtomValue(prDescriptionMapAtom)[prKey];
+  const readDescription = useSetAtom(readPrDescriptionAtom);
+  // The full view keeps the row it was opened with, so only the list knows of a later update.
+  const updatedAt = listed?.updated_at ?? data.updatedAt;
   const [pickerOpen, setPickerOpen] = useState(defaultPickerOpen && !inGuide);
   const pickerShown = pickerOpen && !inGuide;
   const lastFocusRef = useRef<HTMLElement | null>(null);
@@ -299,6 +322,44 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   const collapsedHunks = current?.collapsed ?? NOTHING_COLLAPSED;
 
   const prFiles = useMemo(() => diffFiles(hunks), [hunks]);
+
+  const model = current?.model;
+  const changes = useMemo(
+    () => (inGuide && !guideEntry && model ? buildAllChanges(model) : null),
+    [inGuide, guideEntry, model],
+  );
+  const changesEntry = useMemo(() => changes && entryAt(changes, changesPlace), [changes, changesPlace]);
+  const guideShown = guideEntry ?? changesEntry;
+  const guideTarget = { key: prKey, changes };
+  const openSection = guideEntry ? sectionIndexOf(guideEntry.guide, guideEntry.active) : -1;
+  const canMarkReviewed = inGuide && openSection >= 0;
+
+  useEffect(() => {
+    if (inGuide) void readDescription({ workspaceId, prNumber, updatedAt });
+  }, [inGuide, workspaceId, prNumber, updatedAt, readDescription]);
+
+  const translationPieces = useMemo(
+    () => translatablePieces(guideEntry?.guide, description?.shown ?? null),
+    [guideEntry?.guide, description?.shown],
+  );
+  const translationText = useMemo(() => translationPieces.map((p) => p.text).join("\n\n"), [translationPieces]);
+  // A first read that is still out would change the document right after a press.
+  const descriptionSettled = !!description && (description.shown !== null || description.failedFor !== null);
+  const translationId = `pr-guide:${prKey}`;
+  const translationSession = workspaces
+    .find((w) => w.id === workspaceId)
+    ?.sessions.some((s) => s.id === activeSessionId)
+    ? activeSessionId
+    : null;
+  const translationView = useTranslation({
+    docId: translationId,
+    loaded:
+      inGuide && descriptionSettled && translationText ? { docId: translationId, text: translationText } : null,
+    pieces: translationPieces,
+    sessionId: translationSession,
+    listens: inZen || prZen === null,
+    fallbackRef: scrollRef,
+  });
 
   /// +/- counts per file, derived once from the parsed lines so the picker
   /// can show "M src/foo.ts +12 -3" badges without re-walking on every key.
@@ -648,15 +709,17 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
       .finally(() => setMerging(false));
   }, [workspaceId, prNumber, baseRefName, owningSessionId, addToast, setChipModeMap, setSelectedConflictMap, transitionAfterCleanup, refreshPrInfo]);
 
+  /// Only for a gesture of the user: the switch to the guide can start a run.
   function showView(next: PrViewMode) {
-    setViewMode({ key: prKey, view: next });
+    if (next === "guide") switchToGuide({ workspaceId, prNumber });
+    else setViewMode({ key: prKey, view: next });
   }
 
   function openInDiff(chunk: number | undefined) {
     showView("diff");
-    if (!guideEntry || chunk === undefined) return;
-    selectGuideChunk({ key: prKey, chunk });
-    const target = locateChunk(guideEntry.guide.hunks, chunk, hunks);
+    if (!guideShown || chunk === undefined) return;
+    selectGuideChunk({ ...guideTarget, chunk });
+    const target = locateChunk(guideShown.guide.hunks, chunk, hunks);
     if (!target) return;
     setSelectedFile(target.filePath);
     selectChunk(target.index);
@@ -741,17 +804,18 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
       if (e.code === "Space" && target?.matches("button:focus-visible")) return;
       if (e.defaultPrevented || appStore.get(leaderPendingAtom)) return;
 
-      const guide = guideEntry?.guide;
+      const guide = guideShown?.guide;
       const action = prViewerKeyAction(e, {
         view,
         pickerOpen: pickerShown,
         hunkCount: inGuide ? guide?.order.length ?? 0 : visibleHunks.length,
-        fileCount: inGuide ? guide?.sections.filter((s) => s.chunks.length > 0).length ?? 0 : prFiles.length,
+        fileCount: inGuide ? (guide ? sectionStops(guide).length : 0) : prFiles.length,
         canMerge: stateRef.current === "OPEN"
           && !mergingRef.current
           && !appStore.get(prDraftMapAtom)[prKey],
         canOpenSession: !owningSessionId && !appStore.get(prOpenBusyMapAtom)[prKey],
         canMarkViewed: canMarkViewed && !target?.closest?.("[data-focus-zone='linear']"),
+        canMarkReviewed: canMarkReviewed && !target?.closest?.("[data-focus-zone='linear']"),
       });
       if (!action) return;
       e.preventDefault();
@@ -775,26 +839,29 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           return;
         }
         case "toggle-view":
-          if (inGuide) openInDiff(guideEntry?.active);
+          if (inGuide) openInDiff(guideShown?.active);
           else showView("guide");
           return;
         case "hunk-next":
-          if (inGuide) stepGuideChunk({ key: prKey, step: 1 });
+          if (inGuide) stepGuideChunk({ ...guideTarget, step: 1 });
           else navigateHunk(1);
           return;
         case "hunk-prev":
-          if (inGuide) stepGuideChunk({ key: prKey, step: -1 });
+          if (inGuide) stepGuideChunk({ ...guideTarget, step: -1 });
           else navigateHunk(-1);
           return;
         case "toggle-collapse":
           if (!inGuide) toggleCollapse(activeHunk);
-          else if (guideEntry) toggleGuideChunk({ key: prKey, chunk: guideEntry.active });
+          else if (guideShown) toggleGuideChunk({ ...guideTarget, chunk: guideShown.active });
           return;
         case "annotate":
           startAnnotating();
           return;
         case "toggle-viewed":
           void pressViewed();
+          return;
+        case "toggle-reviewed":
+          toggleGuideReviewed({ key: prKey, section: openSection });
           return;
         case "merge":
           void requestMergeRef.current();
@@ -805,7 +872,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         case "file-prev":
         case "file-next": {
           if (inGuide) {
-            stepGuideSection({ key: prKey, step: action === "file-next" ? 1 : -1 });
+            stepGuideSection({ ...guideTarget, step: action === "file-next" ? 1 : -1 });
             return;
           }
           if (!selectedFile) return;
@@ -823,7 +890,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleHunks, prKey, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, pickerShown, prFiles, pickerCursor, selectedFile, setSelectedFile, view, guideEntry, hunks, canMarkViewed, viewedText]);
+  }, [visibleHunks, prKey, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, pickerShown, prFiles, pickerCursor, selectedFile, setSelectedFile, view, guideShown, changes, openSection, hunks, canMarkViewed, viewedText]);
 
   // External Ctrl+Shift+K → toggle the picker. When opened, snap the picker
   // cursor to the currently-selected file so j/k starts from a useful spot.
@@ -932,7 +999,10 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           {checks && checks.total > 0 && (
             <CiPill checks={checks} />
           )}
-          <ViewStrip active={view} onSelect={showView} />
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            <TranslateButton view={translationView} />
+            <ViewStrip active={view} onSelect={showView} />
+          </span>
         </div>
         {/* File-picker bar — mirrors the Diff panel: one file at a time, swap
             via Ctrl+Shift+K. Without this, multi-file PRs stack `diff --git`
@@ -994,15 +1064,15 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                       setPickerCursor(idx >= 0 ? idx : 0);
                       setPickerOpen((v) => !v);
                     }}
-                    className="flex shrink-0 items-center gap-1 rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors px-1 py-0.5"
+                    className="flex min-w-0 flex-auto items-center gap-1 rounded text-left text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors px-1 py-0.5"
                   />
                 }
               >
-                <FolderOpen size={11} />
-                <span className="font-mono text-foreground/85 truncate max-w-[18rem]">
+                <FolderOpen size={11} className="shrink-0" />
+                <span className="min-w-0 flex-1 font-mono text-foreground/85">
                   <DiffPath path={selectedFile} />
                 </span>
-                <span className="text-muted-foreground/60 tabular-nums">
+                <span className="shrink-0 text-muted-foreground/60 tabular-nums">
                   {prFiles.length > 0 && `· ${prFiles.indexOf(selectedFile) + 1}/${prFiles.length}`}
                 </span>
               </TooltipTrigger>
@@ -1048,6 +1118,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
 
       {/* Body */}
       <div className="relative flex min-h-0 flex-1 flex-col">
+        {inGuide && <TranslationNotice view={translationView} />}
         {listShown ? (
           <DiffRows
             ref={listRef}
@@ -1076,10 +1147,16 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                 prKey={prKey}
                 workspaceId={workspaceId}
                 prNumber={prNumber}
-                entry={guideEntry}
+                shown={guideShown}
+                changes={changes}
                 running={guideRunning}
                 error={guideError}
                 earlier={guideEarlier}
+                diffError={error}
+                onRetryDiff={fetchDiff}
+                description={description}
+                onRetryDescription={() => void readDescription({ workspaceId, prNumber, updatedAt, retry: true })}
+                translation={translationView.translation}
                 onOpenInDiff={openInDiff}
               />
             ) : error ? (
@@ -1173,9 +1250,10 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
       </div>
 
       <HintBar>
-        {(inGuide ? !!guideEntry?.guide.order.length : visibleHunks.length > 0) && <Hint keys={["j", "k"]}>hunk</Hint>}
+        {(inGuide ? !!guideShown?.guide.order.length : visibleHunks.length > 0) && <Hint keys={["j", "k"]}>hunk</Hint>}
         {!inGuide && visibleHunks.length > 0 && <Hint keys="a">annotate</Hint>}
         {canMarkViewed && <Hint keys="v">viewed</Hint>}
+        {canMarkReviewed && <Hint keys="v">reviewed</Hint>}
         <Hint keys="g">{inGuide ? "diff" : "guide"}</Hint>
         <Hint keys={["ctrl+arrowleft", "ctrl+arrowright"]}>{inGuide ? "section" : "file"}</Hint>
         {prFiles.length > 0 && pickerKeys && <Hint keys={pickerKeys}>picker</Hint>}
@@ -1287,7 +1365,7 @@ const VIEWS: { view: PrViewMode; label: string }[] = [
 
 function ViewStrip({ active, onSelect }: { active: PrViewMode; onSelect: (view: PrViewMode) => void }) {
   return (
-    <span className="ml-auto flex shrink-0 items-center gap-1 font-sans">
+    <span className="flex shrink-0 items-center gap-1 font-sans">
       {VIEWS.map(({ view, label }) => (
         <Tooltip key={view}>
           <TooltipTrigger

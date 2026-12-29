@@ -6,7 +6,7 @@ import { PrsChip } from "@/components/git/chips/PrsChip";
 import { ZenMode } from "@/components/zen/ZenMode";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { getActiveConfirm, resolveConfirm } from "@/lib/confirm";
-import { settingsOpenAtom, settingsSectionRequestAtom } from "@/stores/config";
+import { configAtom, configLoadedAtom, settingsOpenAtom, settingsSectionRequestAtom } from "@/stores/config";
 import {
   activePrInChipMapAtom,
   gitChipModeAtom,
@@ -98,6 +98,8 @@ export function resetWorld() {
   backend.branches = { [sessionId()]: BRANCH };
   appStore.set(closeZenModeAtom);
   appStore.set(settingsOpenAtom, false);
+  appStore.set(configAtom, { ...appStore.get(configAtom), pr_guide_auto: false });
+  appStore.set(configLoadedAtom, true);
   appStore.set(settingsSectionRequestAtom, null);
   if (getActiveConfirm()) resolveConfirm(false);
   appStore.set(workspacesAtom, [

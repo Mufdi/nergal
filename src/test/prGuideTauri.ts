@@ -30,6 +30,7 @@ export const callsOf = (cmd: string) => backend.calls.filter((call) => call.cmd 
 
 export async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
   backend.calls.push({ cmd, args });
+  if (cmd === "get_pr_description") return { body: "", cut: false };
   if (cmd === "get_pr_diff") return backend.diffs[args.prNumber as number];
   if (cmd === "list_prs") return backend.prs;
   if (cmd === "get_session_git_info") {

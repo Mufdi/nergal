@@ -30,12 +30,18 @@ function gapBefore(chunk: Hunk, previous: Hunk | undefined): number {
   return Math.max(0, first - end - 1);
 }
 
+const SECTION_START = "\ndiff --git ";
+
 export function buildDiffModel(text: string): DiffModel {
   const { hunks, sections } = parsePrDiff(text.replace(/\n$/, ""));
   for (const hunk of hunks) {
     for (const line of hunk.body) line.content = line.content.replace(/\r$/, "");
   }
-  const raw = text.split(/^(?=diff --git )/m).filter((part) => part.startsWith("diff --git "));
+  // Not a multiline regex: its `^` also matches after a CR or U+2028 inside a changed line.
+  const raw = `\n${text}`
+    .split(SECTION_START)
+    .slice(1)
+    .map((part, i, all) => `diff --git ${part}${i < all.length - 1 ? "\n" : ""}`);
   return {
     chunks: hunks.map((hunk, i) => ({ ...hunk, gap: gapBefore(hunk, hunks[i - 1]) })),
     sections: sections.map((section, i) => ({ ...section, text: raw[i] })),

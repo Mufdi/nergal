@@ -103,6 +103,33 @@ export function collectPassages(content: string): string[] {
   return [...passages];
 }
 
+/// One of several texts that are shown apart and translated with one press.
+export interface TranslationPiece {
+  text: string;
+  /// Shown as plain text, so it is one passage and never read as markdown.
+  plain?: boolean;
+}
+
+/// Each piece is parsed alone, so nothing in one, such as an open code fence, changes another.
+export function collectPiecePassages(pieces: TranslationPiece[]): string[] {
+  const passages = new Set<string>();
+  let failure: unknown;
+  for (const { text, plain } of pieces) {
+    if (plain) {
+      // A literal mark could never come back as an accepted answer.
+      if (/\p{L}/u.test(text) && !/[⟦⟧]/.test(text)) passages.add(text);
+      continue;
+    }
+    try {
+      for (const passage of collectPassages(text)) passages.add(passage);
+    } catch (error) {
+      failure ??= error;
+    }
+  }
+  if (passages.size === 0 && failure) throw failure;
+  return [...passages];
+}
+
 /// `parents` maps every mark to the mark around it, 0 at the top. Null when a mark repeats, does not
 /// nest, or a link or emphasis is left empty.
 function parseMarks(text: string, pairs: Set<number>): { tree: Piece[]; parents: Map<number, number> } | null {

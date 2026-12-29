@@ -90,7 +90,7 @@ lifecycle (`leader n/w`, `leader shift+w`), vault (`leader q/v`), and misc
 (`leader s` scratchpad, `leader o` ports, `leader k` stop the browser agent, `leader h` notifications, `leader d`
 annotations, `leader t` clear tasks, `leader 0` zen, `leader e` open in IDE,
 `leader g` focus the worktree-request popup, `leader shift+m` switch a markdown file tab between Source and Preview, a vault note or a spec artifact between reading and editing, or the scratchpad between live preview and source while the focus is in it, `leader j` translate the shown
-document), and session panes
+document or the text of a PR guide), and session panes
 (`leader ←/→` focus the neighbor pane from any zone, `leader i` open the next
 tab in a new pane, `leader u` close the focused pane, which is also how a pane
 session goes back to a tab).
@@ -121,7 +121,7 @@ Toggle it in Settings → Keymap.
 Single letters, no modifier, that act on the focused surface's current item.
 This is §8 — see there for the full guard contract. Used by ClickUp
 (`S/W/P/B/R/C/O/T`), Linear (`S/W/P/B/R/C/T`; `V` toggles vault issues in the panel, `T` opens a vault row or the vault detail as a tab, `O` opens the vault note in Obsidian from a vault row, the detail or the tab, `M` edits the body in the vault detail and tab), Conflicts (`O/T`), PrViewer
-(`A`, `V` mark the file as viewed, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated), the session diff (`V` mark the file as viewed), PR list (`O` open a session on the branch of the row), Obsidian note
+(`A`, `V` mark the file as viewed or, in the Guide view, the open section as reviewed, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated), the session diff (`V` mark the file as viewed), PR list (`O` open a session on the branch of the row), Obsidian note
 (`P` pin · `O` open in Obsidian), and plan/spec review
 (`A` approve · `R` revise · `C` comment · `X` clear, confirm-gated), and the
 sidebar (`R` rename · `D` delete · `X` clear chats, on the keyboard-selected
@@ -487,7 +487,7 @@ own bubble handler otherwise, so the field can't intercept it without this.
 
 A focused panel/surface exposes its actions as **single bare letters** (no
 modifier) that act on the current item, scoped to that zone so they don't fire
-globally. Precedents: ConflictsPanel (`O`/`T`), PrViewer (`A`, `V` mark the file as viewed, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated; `G` also works while its file picker is open; in the Guide view `A` and `V` are off, `j`/`k` follow the reading order of the guide and `Ctrl+←/→` move between its sections), PR list (`O` open a session on the branch of the row),
+globally. Precedents: ConflictsPanel (`O`/`T`), PrViewer (`A`, `V` mark the file as viewed or, in the Guide view, the open section as reviewed, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated; `G` also works while its file picker is open; in the Guide view `A` is off, `V` acts only on a written guide, `j`/`k` follow the reading order and `Ctrl+←/→` move between the sections; the switch to the Guide view, by `G` or its button, is the only gesture that starts a guide without its own button, so that start lives in the handler (`switchToGuideAtom`), never in an effect), PR list (`O` open a session on the branch of the row),
 the session diff `V` (mark the file as viewed, in the view that answers the chunk keys; not in the diff of a commit, and the Linear zone keeps its own `V`),
 ClickUpPanel + ClickUpTaskDetail (`S`/`W`/`P`/`B`/`R`/`C`/`O`/`T` — send / spawn /
 pin / bind / reinject / close-out / open / open-as-tab), LinearPanel `V` (toggle vault

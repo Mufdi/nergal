@@ -97,7 +97,7 @@ describe("The Guide view", () => {
     expect(panelText()).toContain("Written by AI from this pull request. Check the code.");
   });
 
-  it("Opening the guide costs nothing", async () => {
+  it("The setting is off", async () => {
     await open();
 
     await press("KeyG");
@@ -113,7 +113,7 @@ describe("The Guide view", () => {
     expect(generated().map((call) => call.args)).toEqual([
       { requestId: expect.any(String), workspaceId: ws, prNumber: 12 },
     ]);
-    expect(within(rightPanel()).getByRole("status")).toBeTruthy();
+    expect(panelText()).toContain("Writing the guide…");
   });
 
   it("The guide has no annotations", async () => {

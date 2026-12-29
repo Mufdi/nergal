@@ -70,25 +70,25 @@
 ## 10. Revision 2: sections
 
 - [ ] 10.1 Test (Red): "Lock files leave the section of the model", "Names that only look generated stay", "A pull request with only lock files"
-- [ ] 10.2 `generatedFiles.ts` and the section
+- [x] 10.2 `generatedFiles.ts` and the section
 - [ ] 10.3 Test (Red): "The bar walks the sections", "V marks the open section", "Marks follow the same code into a new guide", "Files without text do not stop the walk"
-- [ ] 10.4 The bar, the marks, `V` and the hint
+- [x] 10.4 The bar, the marks, `V` and the hint
 - [ ] 10.5 Test (Red): "Copy diff of an earlier guide"
-- [ ] 10.6 `Copy diff` per section
+- [x] 10.6 `Copy diff` per section
 
 ## 11. Revision 2: no wait
 
 - [ ] 11.1 Test (Red): "The changes show while the guide is written", "The place stays when the guide arrives", "The diff fails while the guide is written", "The place is found by its lines", "A refresh keeps the place", "An update opens at the first chunk"
-- [ ] 11.2 `All changes` and the hand over
+- [x] 11.2 `All changes` and the hand over
 - [ ] 11.3 Test (Red): "The description shows on top", "A description is untrusted", "The description cannot load", "A hostile description stays in its place", "A cut description says so"
-- [ ] 11.4 The description
+- [x] 11.4 The description
 
 ## 12. Revision 2: the guide writes itself
 
 - [ ] 12.1 Test (Red): "Opening the guide starts one run", "Only the user's switch starts a run", "The setting is off", "A cancel or an error does not start again", "The automatic run passes the same checks"
-- [ ] 12.2 The trigger, the setting and the help text
+- [x] 12.2 The trigger, the setting and the help text
 - [ ] 12.3 Test (Red): "One press translates the text of the guide", "A new guide shows its original text", "The shortcut counts once in the full view", "An open code fence hides nothing", "An update without a new description changes nothing"
-- [ ] 12.4 The translate button and its notice
+- [x] 12.4 The translate button and its notice
 
 ## 13. Verification
 

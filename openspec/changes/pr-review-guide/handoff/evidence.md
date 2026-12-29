@@ -104,3 +104,51 @@ A real `gh` and a real model: the usefulness of the guide, `gh pr view --json ti
 | 6d. Local paths | PASS | none |
 | B5. Security reviewer | PASS | round 1 and 2, findings fixed |
 | 2. Red locks | PASS | 11 locked files, 0 edited by a later change |
+
+## Revision 2: locked frontend helpers (task 9.2)
+
+| File | Old hash | New hash | Reason |
+|---|---|---|---|
+| `src/components/git/prGuideView.test.tsx` | `d57b0057546eeba4341c4e9371ba9fb59f83b42d` | `6169d8bb4d22a1fe7a9c35d084c3a610b393e092` | revision 2: "The setting is off" replaces "Opening the guide costs nothing"; the translation notice adds a second `status` region, so the running state is read by its text |
+| `src/test/prGuideWorld.tsx` | `c0da7c330b2f8c6668c40595b263d91dc0af9e9f` | `80ede4765aad9aba5d9486f0a31e96094ac8e055` | revision 2: the existing tests were written for the setting off, so `resetWorld` sets `pr_guide_auto` to false |
+| `src/test/prGuideTauri.ts` | `69c1d4163e6574ffc875d279a898378d8ebf899f` | `dfd86ce33a8f74deae829b8dbef86f21c5dddd64` | revision 2: the viewer reads the description, so the fake answers `get_pr_description` with an empty one |
+
+## Revision 2: frontend (tasks 10.2, 10.4, 10.6, 11.2, 11.4, 12.2, 12.4)
+
+| Command | Result |
+|---|---|
+| `npx tsc --noEmit` | clean |
+| `npx vitest run src/components/{diff,git,plan,settings,zen,editor,notices} src/stores src/lib src/hooks src/styles --maxWorkers=3` | 392 files, 3078 tests, all passed |
+| `npx vite build` into a scratch folder | built |
+| `git hash-object` against every `.red-tests` | all match, with the two rulings below |
+
+### Locked files changed by a ruling of the lead
+
+| File | Old hash | New hash | Reason |
+|---|---|---|---|
+| `src/components/git/prGuideSections.test.tsx` | `12665254186ace157070490ea69843998e9ea3a3` | `3308f44ed865c3ffcd524daeb699ccf2a4404ba9` | the last `V` went to the text field that still had the focus; a `blur()` before the two clicks takes it out, no assertion changed |
+| `src/test/prGuideWorld.tsx` | `80ede4765aad9aba5d9486f0a31e96094ac8e055` | `40646b2fd43ad412e4d5b8ec6ef71187984dc12e` | a run starts by itself only once the saved config is known, so `resetWorld` sets `configLoadedAtom` to true |
+
+### Two fixes after the first report
+
+- No run starts by itself before `configLoadedAtom`, and the config that arrives starts none. Red first: `prGuideConfigLoad.test.tsx` and one case of `prGuide.test.ts`.
+- `buildDiffModel` started a file after a CR, U+2028 or U+2029 inside a changed line, so `Copy diff` and the viewed marks could take the wrong part. A file now starts only at the start of the text or after a line feed. Red first: `src/lib/diffModelParts.test.ts`. No other multiline regex reads diff text in the files of the diff views and the guide.
+
+### Choices beyond the plan
+
+- The description comes first, then the state of the run, then the bar and the sections.
+- After a failed read, the last good description stays and "Could not load the description." with `Retry` shows above it.
+- The bar shows beside `All changes` only when there is a second section, and without the count of reviewed ones.
+- `Translate` sits beside the view buttons and its notice above the scroll area, so both stay in view. The button waits for the first read of the description, which would change the document right after a press.
+- The switch of the setting saves at once, like the switches beside it, and goes back with a toast when the save fails.
+- A chunk that differs only in the mark "No newline at end of file" does not keep its reviewed mark.
+- The first chunk does not scroll into view when the view opens, or the description would leave the screen.
+- Chunks show no count of unchanged lines, because the previous chunk of the file can sit in another section.
+
+### Added tests
+
+`src/lib/prGuideSections.test.ts` (every chunk exactly once, marks), `src/stores/prGuide.test.ts` (no start with the setting off or unknown, late and failed descriptions), `src/components/settings/prGuideSettingSave.test.tsx`.
+
+### Not verified
+
+Only a webview can show: the sticky bar and the scroll margin, the cut at 240 px with `Show more`, the smooth scroll when a guide arrives, the fit in a narrow panel, focus rings, light and dark, and the time that a description just under the render budget takes.

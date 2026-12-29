@@ -38,14 +38,14 @@ src/                              # React frontend
 │   ├── plan/      # PlanPanel + AnnotatableMarkdownView
 │   ├── spec/      # SpecPanel (OpenSpec artifacts)
 │   ├── tasks/ · activity/ · session/
-│   ├── git/       # GitPanel + chips/ (Files, History, Stashes, PRs, Conflicts, Branches) + PrViewer (Diff view) + PrGuide (Guide view) + PrDiffRow + ConflictsPanel + ShipDialog
+│   ├── git/       # GitPanel + chips/ (Files, History, Stashes, PRs, Conflicts, Branches) + PrViewer (Diff view) + PrGuide (Guide view, with PrGuideSection + PrGuideDescription) + PrDiffRow + ConflictsPanel + ShipDialog
 │   ├── files/ · panel/ · zen/ · command/
 │   ├── ui/ · settings/
 ├── stores/        # Jotai atoms — workspace, rightPanel, hooks, shortcuts,
 │                  # plan, tasks, git, annotations, conflict, ship, zenMode,
 │                  # layout, files, activity, askUser, toast, session, config,
 │                  # agent, prGuide (guide per pull request, its run and view)
-├── hooks/ · lib/    # lib/prDiff (PR diff parser), lib/prGuide (chunk sorting, pages, Diff view lookup)
+├── hooks/ · lib/    # lib/prDiff (PR diff parser), lib/prGuide (chunk sorting, pages, place and marks by content, Diff view lookup), lib/generatedFiles
 
 src-tauri/src/                    # Rust backend
 ├── main.rs        # CLI entry (clap)

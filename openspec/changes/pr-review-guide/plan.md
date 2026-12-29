@@ -101,3 +101,57 @@ Security verdicts, no extra code:
 
 - Step 1 starts after FRI-797 is merged. Steps 2, 5 and 9 do not need the backend.
 - Steps 7 and 8 belong to one Builder.
+
+# Revision 2: the guide writes itself
+
+The first version is built. This part changes it; where both speak, this one wins. The state diagram becomes:
+
+```mermaid
+stateDiagram-v2
+  [*] --> AllChanges
+  AllChanges --> Running: user switches to the Guide view, setting on, no earlier error or cancel
+  AllChanges --> Running: Write guide
+  Running --> Shown: answer accepted (reviewed marks move over; the place only from All changes)
+  Running --> AllChanges: cancel or error, no earlier guide
+  Running --> Earlier: cancel or error, earlier guide kept
+  Shown --> Earlier: listed head differs
+  Earlier --> Running: Update guide (press only)
+```
+
+## Decisions
+
+- **R1. `All changes` is a guide built from the parsed diff of the Diff view,** with no model sections, by the same pure function. So keys, pages, collapse and copy have one code path. Each viewer builds it from its own parsed diff. The store holds no chunks, only the place, and only a change of the active chunk or a toggle by the user writes it (`G` alone does not): the content key of the active chunk (own file, typed lines, position among equal ones) and those of the toggled chunks. So two viewers with different diffs cannot write in a loop, a refresh or a reopen finds the place by content (else the first chunk), and the hand over works after the viewer unmounts. `prGuideMapAtom` still holds only written guides. Alternative: mount the Diff view under a banner. It lost: another set of keys, and a jump of the whole layout when the guide arrives.
+- **R2. The trigger is the user's switch to the Guide view** (`G`, also from the open picker, and the view button), in the handler of that gesture. The write action stays the only place that starts a run. A cancel leaves a mark (`cancelled`, shown as no error), so the next switch does not start again. Alternative: an effect of the mounted view. It lost: an agent command that opens the full view on a remembered Guide view would send code without the user.
+- **R3. The setting is a plain config field, `pr_guide_auto`, default true.** It gates only the trigger. The backend checks of the summaries stay the consent and run for both. In the agent settings it is in the class that asks the user, like `summary.agent_command`.
+- **R4. The description has its own read,** `get_pr_description`, cached by pull request and by the `updatedAt` of the list. Alternative: add the body to the list. It lost: up to 64 KiB per row every 60 seconds.
+- **R5. One translated document:** the description, and each title and explanation that the model wrote, joined by blank lines. Nergal's own titles and explanations are not pieces, so all viewers of one pull request hold the same text also when their diffs differ. While no guide shows, only the description is a piece. The refusal of a description, also one from the error boundary, lives in the store with its text, and the length limit applies to the whole document. The translation store works by passages. It takes the pieces next to the joined text and collects the passages of each piece alone, so an open fence in one piece hides nothing in another. A title is one passage of plain text, looked up directly. `useTranslation` gets an option that turns its document listener off. One rule: the listener is on in the full view when it shows this viewer, else in the panel, whichever zone has the focus. The other viewer keeps showing the translation. A description that the view refuses to show is not a piece: it is neither parsed nor sent. Alternative: one document per piece. It lost: up to 25 notices and requests.
+- **R6. Generated files are found by path, in the webview.** The model still reads them last, as today. Alternative: also skip them in the backend input. It lost: the same list in two languages, for a small saving.
+- **R7. Marks and place move by an exact match** of own file and typed lines, and of the position among equal chunks of a file (D5). `locateChunk` is not used: it falls back to the first chunk of the file.
+- **R8. Hostile descriptions use the two guards of the file preview,** `previewRefusal` and its error boundary (`src/components/editor/MarkdownPreview.tsx:62-94`), moved to a shared place. `MarkdownView` alone has none, and the only other boundary replaces the whole app (`src/App.tsx:64-92`).
+- **R9. A guide keeps the raw sections of its own diff** (`buildDiffModel` of the frozen text), for `Copy diff`. Alternative: the sections of the Diff view. They can be newer.
+
+## Verified codebase facts
+
+- The write action owns the run and its guard: `src/stores/prGuide.ts:45-68`. A cancelled run clears the job only: `src/stores/prGuide.ts:70-75`.
+- `buildGuide` accepts an empty list of sections and puts all chunks in the last one: `src/lib/prGuide.ts:54-82`.
+- The empty state replaces the whole view today: `src/components/git/PrGuide.tsx`, `if (!entry)`.
+- Translation works by passages, each kept by language and full content: `src/stores/markdownTranslation.ts:113-190`. The request needs a session, whose project gives the consent: `src-tauri/src/mcp/summary/translate.rs`, `translate_registered`. `useTranslation` needs a document id, its text and a session id: `src/hooks/useTranslation.ts:29`.
+- `gh` reads with a deadline through `gh_output` and `view`: `src-tauri/src/commands/pr_guide.rs`.
+- A top level config field of the last days, with its switch, default and agent key, is `toast_accent_border`: `src-tauri/src/config.rs:180`, `src-tauri/src/ctl/commands/settable.rs:102`.
+- The help text of the AI model section says "only when you ask": `src/components/settings/SummarySection.tsx:131-135`. It must change with this revision.
+- Tests press `Write guide` through one helper: `src/test/prGuideWorld.tsx:185-201`.
+
+## Execution order
+
+1. Backend: `get_pr_description(workspace_id, pr_number)` in `pr_guide.rs`, async, one 60 second deadline, body cut at 65,536 bytes with a `cut` flag in the answer, no log of its text; coverage row. Config field `pr_guide_auto` with default true for old files; agent key in the class that asks.
+2. `src/lib/generatedFiles.ts` (pure): exact lock file names, `*.min.js`, `*.min.css`, `*.map`, `*.snap`, `*.generated.*`, `*.pb.go`, `*_pb2.py`, `*.g.dart`, and the folders `__generated__`, `__snapshots__`, `generated`, `dist`, `vendor`, `node_modules` as whole path segments. Risk: a real source folder with one of those names. Accepted: the section still shows and names every file.
+3. `src/lib/prGuide.ts`: the generated section, `All changes`, the place and the marks across guides.
+4. `src/stores/prGuide.ts`: the place of `All changes` and its toggled content keys, reviewed sections, the cancel mark, the description (last good text per pull request, plus the `updatedAt` it was read for). A step skips sections without chunks.
+5. `src/components/git/PrGuide.tsx`: split it: `PrGuide.tsx` (state, notices, bar), `PrGuideSection.tsx` (section and chunk), `PrGuideDescription.tsx`. Rows, separator and `CopyDiffButton` come from `src/components/diff/`. The bar is `sticky` with a solid theme background, and the scroll margin of a chunk clears its height.
+6. `PrViewer.tsx` and `prViewerKeys.ts`: the trigger, `V`, the hint, the translation listener as R5 says, and only while the Guide view shows.
+7. Settings: the switch and the new help text. It appears also with summaries off, disabled, so the user sees it before turning them on.
+8. Docs: `docs/patterns.md` §1.5 and §8.
+
+Existing tests: those that expect an empty view or a press of `Write guide` were written for the setting off. `prGuideWorld.tsx` sets it off for them, and only the tests of this revision turn it on. "Opening the guide costs nothing" becomes "The setting is off".
+
+Security verdicts: only a key or a click of the user in the viewer starts the automatic run. A mount, a link or an agent command cannot. The description passes the same markdown gate as the explanations. A translation sends the description again, on a press.

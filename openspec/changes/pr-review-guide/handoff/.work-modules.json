@@ -15,9 +15,10 @@
     "switch": "G and a control on each chunk open the same chunk in the Diff view by file plus typed lines, else the file, else only the view changes (orchestrator decision)",
     "earlier_version": "A new head shows a notice with Update guide; the old snapshot stays readable until the new one replaces it at once (orchestrator decision)",
     "diff_view": "The Diff view does not change except the parser fix for lines that look like file headers. Annotations that move on a refresh are a separate issue (orchestrator decision)",
-    "backend": "Model backend, settings and consent of AI summaries, isolated and without tools, only on a button. This change extracts isolated.rs from translate.rs of FRI-797 without editing its locked tests (orchestrator decision)",
+    "backend": "Model backend, settings and consent of AI summaries, isolated and without tools, on a button or, since 2026-12-29, on the user's switch to the Guide view. This change extracts isolated.rs from translate.rs of FRI-797 without editing its locked tests (orchestrator decision)",
     "trust": "The model returns titles, explanations and chunk numbers; Nergal checks them and shows its own diff (orchestrator decision)",
-    "cache": "In memory, one guide per pull request with its head SHA (orchestrator preference, planner default)"
+    "cache": "In memory, one guide per pull request with its head SHA (orchestrator preference, planner default)",
+    "revision_2": "User, 2026-12-29: the guide writes itself when the Guide view opens, with a setting on by default; the diff shows meanwhile; description on top; translate button; previous and next section and reviewed marks; generated and lock files apart; actions shared with the new diff panel"
   },
   "events": [
     {
@@ -29,6 +30,11 @@
       "ts": "2026-12-28",
       "type": "redesign",
       "note": "The orchestrator replaced the waiting-version rules (old D10) with a frozen snapshot. The 5 rounds above reviewed the old design; the new one gets a fresh review"
+    },
+    {
+      "ts": "2026-12-29",
+      "type": "iprev-cap",
+      "note": "3 rounds. The last mediums were small and were fixed in the artifacts afterwards; the orchestrator checked that fix, no evaluator read it"
     }
   ],
   "iprev": {

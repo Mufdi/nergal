@@ -6,6 +6,9 @@ export const SEPARATOR_HEIGHT = 28;
 export const BLOCK_ROWS = 50;
 const OVERSCAN = 0.25;
 const TAB_STOP = 4;
+// East Asian wide and fullwidth ranges plus emoji take two cells of a monospace grid.
+const WIDE =
+  /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u;
 
 export type DiffRowData =
   | { kind: "separator" }
@@ -36,7 +39,11 @@ export interface HeightTable {
   offsets: number[];
   total: number;
   scale: number;
+  /// Columns that fit in one split cell; null when lines do not wrap.
+  cellColumns: number | null;
 }
+
+export type MeasuredHeights = ReadonlyMap<string, { item: DiffItem; height: number }>;
 
 export interface Anchor {
   chunk: DiffChunk;
@@ -95,19 +102,57 @@ export function buildItems(
   });
 }
 
-function rowHeight(row: DiffRowData, scale: number): number {
-  return (row.kind === "separator" ? SEPARATOR_HEIGHT : ROW_HEIGHT) * scale;
+const lineColumns = new WeakMap<DiffLine, number>();
+
+function wraps(line: DiffLine | null, cellColumns: number): number {
+  if (!line) return 1;
+  let columns = lineColumns.get(line);
+  if (columns === undefined) lineColumns.set(line, (columns = columnsOf(line.content)));
+  return Math.max(1, Math.ceil(columns / cellColumns));
 }
 
-export function heightTable(items: DiffItem[], scale: number): HeightTable {
+function rowHeight(row: DiffRowData, scale: number, cellColumns: number | null): number {
+  if (row.kind === "separator") return SEPARATOR_HEIGHT * scale;
+  if (row.kind === "line" || cellColumns === null) return ROW_HEIGHT * scale;
+  return ROW_HEIGHT * scale * Math.max(wraps(row.left, cellColumns), wraps(row.right, cellColumns));
+}
+
+const blockHeights = new WeakMap<BlockItem, { scale: number; cellColumns: number | null; height: number }>();
+
+function blockHeight(item: BlockItem, scale: number, cellColumns: number | null): number {
+  const cached = blockHeights.get(item);
+  if (cached && cached.scale === scale && cached.cellColumns === cellColumns) return cached.height;
+  const height = item.rows.reduce((sum, row) => sum + rowHeight(row, scale, cellColumns), 0);
+  blockHeights.set(item, { scale, cellColumns, height });
+  return height;
+}
+
+function measuredHeight(measured: MeasuredHeights | undefined, item: DiffItem): number | undefined {
+  const entry = measured?.get(item.key);
+  if (!entry) return undefined;
+  // A collapsed block reuses the key of the expanded one, and a note changes height once saved.
+  const same =
+    item.kind === "block"
+      ? entry.item === item
+      : entry.item.kind === "note" && entry.item.chunk === item.chunk && entry.item.height === item.height;
+  return same ? entry.height : undefined;
+}
+
+export function heightTable(
+  items: DiffItem[],
+  scale: number,
+  cellColumns: number | null = null,
+  measured?: MeasuredHeights,
+): HeightTable {
   const offsets = [0];
   let total = 0;
   for (const item of items) {
-    if (item.kind === "note") total += item.height * scale;
-    else for (const row of item.rows) total += rowHeight(row, scale);
+    total +=
+      measuredHeight(measured, item) ??
+      (item.kind === "note" ? item.height * scale : blockHeight(item, scale, cellColumns));
     offsets.push(total);
   }
-  return { items, offsets, total, scale };
+  return { items, offsets, total, scale, cellColumns };
 }
 
 function itemAt({ items, offsets }: HeightTable, y: number): number {
@@ -146,7 +191,7 @@ export function anchorAt(table: HeightTable, top: number): Anchor | null {
     if (item.kind !== "block") continue;
     let y = table.offsets[i];
     for (const row of item.rows) {
-      const height = rowHeight(row, table.scale);
+      const height = rowHeight(row, table.scale, table.cellColumns);
       if (y + height > top) {
         const line = row.kind === "line" ? row.line : row.kind === "pair" ? (row.left ?? row.right) : null;
         return { chunk: item.chunk, line, offset: y - top };
@@ -172,14 +217,70 @@ export function anchorTop(table: HeightTable, { chunk, line, offset }: Anchor): 
       } else if (row.kind === "line" ? row.line === line : row.left === line || row.right === line) {
         return y - offset;
       }
-      y += rowHeight(row, table.scale);
+      y += rowHeight(row, table.scale, table.cellColumns);
     }
   }
   return separator;
 }
 
+interface PlacedRow {
+  y: number;
+  height: number;
+  keys: string[];
+}
+
+function lineKey(chunk: DiffChunk, line: DiffLine): string {
+  return JSON.stringify([chunk.ownFile, line.type, line.oldNum, line.content]);
+}
+
+function placedRows(table: HeightTable): PlacedRow[] {
+  const placed: PlacedRow[] = [];
+  table.items.forEach((item, i) => {
+    if (item.kind !== "block") return;
+    let y = table.offsets[i];
+    for (const row of item.rows) {
+      const height = rowHeight(row, table.scale, table.cellColumns);
+      const lines = row.kind === "line" ? [row.line] : row.kind === "pair" ? [row.left, row.right] : [];
+      const keys = new Set(lines.flatMap((line) => (line ? [lineKey(item.chunk, line)] : [])));
+      placed.push({ y, height, keys: [...keys] });
+      y += height;
+    }
+  });
+  return placed;
+}
+
+function keyPlaces(rows: PlacedRow[]): Map<string, { y: number; count: number }> {
+  const places = new Map<string, { y: number; count: number }>();
+  for (const { y, keys } of rows) {
+    for (const key of keys) places.set(key, { y, count: (places.get(key)?.count ?? 0) + 1 });
+  }
+  return places;
+}
+
+/// View top after the diff was read again: the line nearest to the old top that is unique in
+/// both reads keeps its place. Null when no line qualifies.
+export function refreshedTop(previous: HeightTable, next: HeightTable, top: number): number | null {
+  const before = placedRows(previous);
+  const at = before.findIndex((row) => row.y + row.height > top);
+  if (at < 0) return null;
+  const old = keyPlaces(before);
+  const fresh = keyPlaces(placedRows(next));
+  for (let distance = 0; at + distance < before.length || at - distance >= 0; distance++) {
+    for (const row of [before[at + distance], before[at - distance]]) {
+      for (const key of row?.keys ?? []) {
+        const place = fresh.get(key);
+        if (old.get(key)?.count === 1 && place?.count === 1) return place.y - (row.y - top);
+      }
+    }
+  }
+  return null;
+}
+
 export function columnsOf(text: string): number {
   let columns = 0;
-  for (const char of text) columns += char === "\t" ? TAB_STOP - (columns % TAB_STOP) : 1;
+  for (const char of text) {
+    if (char === "\t") columns += TAB_STOP - (columns % TAB_STOP);
+    else columns += WIDE.test(char) ? 2 : 1;
+  }
   return columns;
 }

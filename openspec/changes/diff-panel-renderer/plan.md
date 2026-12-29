@@ -75,7 +75,7 @@ Save and `Esc`: the scroller, as today. Delete button, or a draft whose chunk di
 | No chunks | panel message by priority: binary, rename, empty new, empty deleted, mode, else `No changes`; the PR picker still lists only files with chunks, and a PR with none reads `No text changes` |
 | Rename with chunks | header `old → new` |
 | 100,000-character line | one row; no colour, no word marks |
-| Chunk with a collapsed separator | `N lines hidden`; the note stays |
+| Chunk with a collapsed separator | `N lines hidden` (`1 line hidden`); the note stays |
 | Quoted file name | two files can show under one `filePath`; keys, chunk mapping and `Copy diff` use `ownFile` |
 | Another file, commit or session (panel); another PR (viewer) | full reset. The viewer has no `key` prop, so its state carries `(workspace, PR)` |
 | File change inside a PR | collapsed set (all files) stays and is mapped on every refresh; the file opens at its active chunk, so `Open in Diff` lands on its chunk. The line anchor applies only between two reads of the same file |

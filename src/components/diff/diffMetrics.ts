@@ -14,7 +14,8 @@ export const diffMetrics = {
   },
   /** `null` keeps the computed height. */
   itemHeight(el: HTMLElement): number | null {
-    const { height } = el.getBoundingClientRect();
+    // The layout height: a bounding rect is scaled while a transform animates the view.
+    const height = parseFloat(getComputedStyle(el).height);
     return height > 0 ? height : null;
   },
   observe(el: Element, callback: () => void): () => void {

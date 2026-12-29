@@ -19,9 +19,10 @@ const NUMBER_TEXT: Partial<Record<LineType, string>> = {
   context: "text-muted-foreground/30",
 };
 
-function LineNumber({ side, line }: { side: "old" | "new"; line: DiffLine }) {
+function LineNumber({ side, line, split }: { side: "old" | "new"; line: DiffLine; split?: boolean }) {
   const number = side === "old" ? line.oldNum : line.newNum;
-  const shared = `inline-block w-10 shrink-0 select-none pr-1 text-right ${NUMBER_TEXT[line.type]}`;
+  const width = split ? "w-[var(--diff-number-width)]" : "w-10";
+  const shared = `inline-block ${width} shrink-0 select-none pr-1 text-right ${NUMBER_TEXT[line.type]}`;
   return side === "old" ? (
     <span data-old={number ?? undefined} className={`${shared} before:content-[attr(data-old)]`} />
   ) : (
@@ -33,7 +34,9 @@ function Code({ side, line }: { side: "unified" | "old" | "new"; line: DiffLine 
   const wrap = side === "unified" ? "whitespace-pre" : "min-w-0 whitespace-pre-wrap break-all";
   return (
     <>
-      <span className={`inline-block w-4 shrink-0 select-none text-center ${LINE_TEXT[line.type]}`}>
+      <span
+        className={`inline-block ${side === "unified" ? "w-4" : "w-[2ch]"} shrink-0 select-none text-center ${LINE_TEXT[line.type]}`}
+      >
         {line.type === "add" ? "+" : line.type === "remove" ? "-" : " "}
       </span>
       <span
@@ -49,11 +52,11 @@ function Code({ side, line }: { side: "unified" | "old" | "new"; line: DiffLine 
 
 function Cell({ side, line }: { side: "old" | "new"; line: DiffLine | null }) {
   const edge = side === "old" ? "border-r border-border/20" : "";
-  if (!line) return <div className={`w-1/2 min-w-0 bg-secondary/10 px-1 ${edge}`} />;
+  if (!line) return <div data-diff-cell={side} className={`w-1/2 min-w-0 bg-secondary/10 px-1 ${edge}`} />;
   return (
-    <div className={`flex w-1/2 min-w-0 px-1 ${edge}`}>
+    <div data-diff-cell={side} className={`flex w-1/2 min-w-0 px-1 ${edge}`}>
       <div className={`flex min-w-0 flex-1 ${LINE_BG[line.type] ?? ""}`}>
-        <LineNumber side={side} line={line} />
+        <LineNumber side={side} line={line} split />
         <Code side={side} line={line} />
       </div>
     </div>

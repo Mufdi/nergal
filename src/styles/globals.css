@@ -1352,3 +1352,9 @@ body {
   [data-text-scope="panel"] .md\:text-xs { font-size: var(--text-xs); }
   [data-text-scope="panel"] .md\:text-sm { font-size: var(--text-sm); }
 }
+
+/* A split copy takes one side only, so the other one shows no highlight. */
+[data-copy-side="old"] [data-diff-cell="new"] ::selection,
+[data-copy-side="new"] [data-diff-cell="old"] ::selection {
+  background: transparent;
+}

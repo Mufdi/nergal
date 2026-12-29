@@ -2,3 +2,7 @@
 84495f96dc89c6c2cc2e947eb810c8ddaa04d997  src/components/diff/diffRows.test.tsx
 0678c48d5b588d0d601615642713a9092fa1571e  src/components/diff/diffKeys.test.tsx
 93928e495cfc095238b9bed46e6f791d3856d06f  src/styles/panelTextScale.test.tsx
+37c964f04d507cf8a818b1fc0854b38f98490868  src/test/diffRefreshWorld.tsx
+6d9a9367c8f9c0adaaf13db622d186c7808cc1d8  src/components/diff/diffRefresh.test.tsx
+f7fc521946915a95ccf8b3158bc3e0bd0f29c8b5  src/components/diff/diffResize.test.tsx
+3c51564603ff155b2e52009cbf9ba70867a91322  src/components/diff/diffCopy.test.tsx

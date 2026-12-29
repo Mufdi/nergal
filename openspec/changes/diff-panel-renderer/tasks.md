@@ -20,27 +20,27 @@
 
 ## 4. Refresh and states
 
-- [ ] 4.1 Test (Red): "Lines added above keep the top line", "The active chunk disappears", "A collapsed chunk stays collapsed and a late answer is dropped"
-- [ ] 4.2 Key state by session, file and commit; restore anchor, active and collapsed chunks; drop stale answers.
-- [ ] 4.3 Test (Red): "The top line is deleted", "A repeated top line follows its own copy"
-- [ ] 4.4 Anchor on the nearest line that is unique before and after.
-- [ ] 4.5 Test (Red): "Two chunks merge", "A chunk splits"
-- [ ] 4.6 Apply the chunk mapping to the active and collapsed chunks.
-- [ ] 4.7 Test (Red): "Loading, refresh and error", "Diffs without text chunks"
-- [ ] 4.8 Add the no-chunk messages in their priority order.
+- [x] 4.1 Test (Red): "Lines added above keep the top line", "The active chunk disappears", "A collapsed chunk stays collapsed and a late answer is dropped"
+- [x] 4.2 Key state by session, file and commit; restore anchor, active and collapsed chunks; drop stale answers.
+- [x] 4.3 Test (Red): "The top line is deleted", "A repeated top line follows its own copy"
+- [x] 4.4 Anchor on the nearest line that is unique before and after.
+- [x] 4.5 Test (Red): "Two chunks merge", "A chunk splits"
+- [x] 4.6 Apply the chunk mapping to the active and collapsed chunks.
+- [x] 4.7 Test (Red): "Loading, refresh and error", "Diffs without text chunks"
+- [x] 4.8 Add the no-chunk messages in their priority order.
 
 ## 5. Size changes
 
-- [ ] 5.1 Test (Red): "A wider split panel wraps less", "A live text size change", "Wide characters and measured rows"
-- [ ] 5.2 Add column counting, measured heights, invalidation on width, font and scale, and the above-view correction.
+- [x] 5.1 Test (Red): "A wider split panel wraps less", "A live text size change", "Wide characters and measured rows"
+- [x] 5.2 Add column counting, measured heights, invalidation on width, font and scale, and the above-view correction.
 
 ## 6. Copy
 
-- [ ] 6.1 Test (Red): "A selection across changed lines", "Split copies one side", "A selection longer than the view"
-- [ ] 6.2 Test (Red): "A selection that ends outside the code", "A drag from the separator copies the new side", "A collapsed chunk inside a selection"
-- [ ] 6.3 Add the `copy` listener on `document`, gated to the active view, with the one end rule, selection pinning and the split side lock (no cell: right).
-- [ ] 6.4 Test (Red): "Copy diff in the diff panel", "CRLF, renames and very long lines"
-- [ ] 6.5 Add the `Copy diff` button, the toasts and the `old → new` header.
+- [x] 6.1 Test (Red): "A selection across changed lines", "Split copies one side", "A selection longer than the view"
+- [x] 6.2 Test (Red): "A selection that ends outside the code", "A drag from the separator copies the new side", "A collapsed chunk inside a selection"
+- [x] 6.3 Add the `copy` listener on `document`, gated to the active view, with the one end rule, selection pinning and the split side lock (no cell: right).
+- [x] 6.4 Test (Red): "Copy diff in the diff panel", "CRLF, renames and very long lines"
+- [x] 6.5 Add the `Copy diff` button, the toasts and the `old → new` header.
 
 ## 7. PR Diff view
 

@@ -81,3 +81,39 @@ $ work-gates.sh 89cebc2b diff-panel-renderer
 ```
 
 No Rust file changed, so the cargo gates were not run.
+
+## Groups 4 to 6 — Red (2026-12-28)
+
+On 5b35bcbf, `npx vitest run` of diffRefresh, diffResize and diffCopy: 23 failed, 3 passed (26), all on behaviour. The three that pass ("Loading, refresh and error", "empty diff", "A live text size change") are regression guards. "Two chunks merge" has one more chunk in front, because a plain reset would also pass the literal scenario. "Only the view that answers the keys answers a copy" covers a requirement sentence without a scenario.
+
+## Groups 4 to 6 — Green (2026-12-29)
+
+```
+$ npx tsc --noEmit                                         exit 0
+$ npx vitest run src/components/diff src/components/git src/components/plan src/components/zen src/lib src/styles --maxWorkers=2
+ Test Files  199 passed (199)
+      Tests  1800 passed (1800)
+$ npx vite build                                           built; the data-copy-side ::selection rule is in the compiled CSS
+$ git hash-object of every file in .red-tests              8 of 8 match
+```
+
+Choices beyond the plan text:
+
+- `diffMetrics.itemHeight` reads the computed height instead of the bounding rect, which a transform would scale.
+- Only the items of the selection ends are pinned. The focused item and the open draft belong to task 8.4.
+
+Not verified (happy-dom has no layout or native selection gestures): the real character width and row heights in split, the measured-height correction while scrolling, the `::selection` side highlight, drag-scroll and triple click in WebKitGTK, and the clipboard write on Wayland. All are in the walk of task 13.5.
+
+## Groups 4 to 6 — review and gates by the orchestrator (2026-12-29)
+
+- Ruling: the locked `diffRefresh.test.tsx` looked for "lines hidden" on a chunk of one line, which forced "1 lines hidden". The test now accepts the singular; new hash in `.red-tests`. No other assertion changed.
+- Accepted: when another file opens, the old rows stay until its diff arrives, as before this change (the read is a local git call).
+
+```
+$ npx tsc --noEmit                                       exit 0
+$ npx vitest run --shard=1/3, 2/3, 3/3 --maxWorkers=2    exit 0, 0, 0
+  Test Files 166 + 167 + 167 passed; Tests 1227 + 1345 + 1335 = 3907 passed
+$ npx vite build                                         exit 0
+```
+
+After the ruling: `npx vitest run src/components/diff` and `tsc` again, both green. No Rust file changed.

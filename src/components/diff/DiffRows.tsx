@@ -16,6 +16,9 @@ import { useAtomValue } from "jotai";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { DiffRow } from "@/components/diff/DiffRow";
 import { diffMetrics, diffProbe, type DiffViewport } from "@/components/diff/diffMetrics";
+import { itemKeyAt } from "@/components/diff/diffSelection";
+import { useDiffSelection } from "@/components/diff/useDiffSelection";
+import { useMeasuredItems } from "@/components/diff/useMeasuredItems";
 import {
   anchorAt,
   anchorTop,
@@ -23,6 +26,7 @@ import {
   clampTop,
   columnsOf,
   heightTable,
+  refreshedTop,
   SEPARATOR_HEIGHT,
   separatorTop,
   visibleItems,
@@ -45,6 +49,9 @@ interface DiffRowsProps {
   ref?: Ref<DiffRowsHandle>;
   scrollRef: RefObject<HTMLDivElement | null>;
   label: string;
+  /// Identity of what is shown. Another one starts at the top; new chunks under the same one
+  /// are a refresh and keep the place.
+  source: string;
   chunks: DiffChunk[];
   split: boolean;
   activeChunk: number;
@@ -61,6 +68,10 @@ function chunkTitle(chunk: DiffChunk): string {
   if (chunk.label) return chunk.label;
   return chunk.oldStart <= 1 ? "Start of file" : `Line ${chunk.oldStart}`;
 }
+
+// Each split cell: two 4 px paddings and the middle border, rounded up.
+const CELL_CHROME = 10;
+const PROBE_TEXT = "0".repeat(100);
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
@@ -141,10 +152,12 @@ export function DiffRows({
   ref,
   scrollRef,
   label,
+  source,
   chunks,
   split,
   activeChunk,
   collapsed,
+  activeView,
   onSelectChunk,
   separatorSlot,
   note,
@@ -154,7 +167,6 @@ export function DiffRows({
     () => buildItems(chunks, split, collapsed, note && ((chunk) => note(chunk)?.height ?? null)),
     [chunks, split, collapsed, note],
   );
-  const table = useMemo(() => heightTable(items, scale), [items, scale]);
   const longestLine = useMemo(
     () =>
       chunks.reduce(
@@ -164,13 +176,61 @@ export function DiffRows({
     [chunks],
   );
 
-  const [view, setView] = useState<DiffViewport & { top: number }>({ top: 0, width: 0, height: 0 });
+  const numberDigits = useMemo(
+    () =>
+      String(
+        chunks.reduce(
+          (max, c) => Math.max(max, c.oldStart + c.oldCount - 1, c.newStart + c.newCount - 1),
+          1,
+        ),
+      ).length,
+    [chunks],
+  );
+
+  const [view, setView] = useState<DiffViewport & { top: number; charWidth: number }>({
+    top: 0,
+    width: 0,
+    height: 0,
+    charWidth: 0,
+  });
+  const contentRef = useRef<HTMLDivElement>(null);
+  const probeRef = useRef<HTMLSpanElement>(null);
+  const measured = useMeasuredItems(contentRef, { width: view.width, scale });
+  const cellColumns =
+    split && view.width && view.charWidth
+      ? Math.max(
+          1,
+          Math.floor((view.width / 2 - (numberDigits + 3) * view.charWidth - CELL_CHROME) / view.charWidth),
+        )
+      : null;
+  const table = useMemo(
+    () => heightTable(items, scale, cellColumns, measured.heights),
+    [items, scale, cellColumns, measured.heights],
+  );
+  measured.tableRef.current = table;
+  const { lockSide } = useDiffSelection({ contentRef, items, split, activeView });
+
   // The DOM clamps scrollTop as soon as the content shrinks, so the place to restore is kept here.
   const topRef = useRef(0);
-  const tableRef = useRef(table);
+  const shownRef = useRef({ table, chunks, source });
   // A view that grows with its content reports the whole diff as its height.
   const rangeHeight = Math.min(view.height || window.innerHeight, window.innerHeight);
-  const mounted = visibleItems(table, view.top, rangeHeight);
+
+  // Rows that hold an end of the selection stay mounted, or the browser drops the selection.
+  function rangeAt(top: number): number[] {
+    const range = new Set(visibleItems(table, top, rangeHeight));
+    const content = contentRef.current;
+    const selection = window.getSelection();
+    if (content && selection) {
+      for (const node of [selection.anchorNode, selection.focusNode]) {
+        const key = itemKeyAt(content, node);
+        const at = key === null ? -1 : table.items.findIndex((item) => item.key === key);
+        if (at >= 0) range.add(at);
+      }
+    }
+    return [...range].sort((a, b) => a - b);
+  }
+  const mounted = rangeAt(view.top);
 
   const moveTo = useCallback(
     (top: number) => {
@@ -184,28 +244,38 @@ export function DiffRows({
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
+    const probe = probeRef.current;
+    if (!el || !probe) return;
     const measure = () => {
       const { width, height } = diffMetrics.viewport(el);
       // A hidden panel reports zero; its last real size stays valid.
       if (width === 0 || height === 0) return;
-      setView((current) =>
-        current.width === width && current.height === height ? current : { ...current, width, height },
-      );
+      const measuredChar = diffMetrics.charWidth(probe);
+      setView((current) => {
+        const charWidth = measuredChar || current.charWidth;
+        const same = current.width === width && current.height === height && current.charWidth === charWidth;
+        return same ? current : { ...current, width, height, charWidth };
+      });
     };
     measure();
-    return diffMetrics.observe(el, measure);
+    const stops = [el, probe].map((target) => diffMetrics.observe(target, () => flushSync(measure)));
+    return () => stops.forEach((stop) => stop());
   }, [scrollRef]);
 
   useLayoutEffect(() => {
-    const previous = tableRef.current;
-    tableRef.current = table;
+    const previous = shownRef.current;
+    shownRef.current = { table, chunks, source };
     const el = scrollRef.current;
-    if (previous === table || !el) return;
-    const anchor = anchorAt(previous, topRef.current);
-    const top = (anchor && anchorTop(table, anchor)) ?? topRef.current;
+    if (previous.table === table || !el) return;
+    let top = topRef.current;
+    if (previous.source !== source) top = 0;
+    else if (previous.chunks !== chunks) top = refreshedTop(previous.table, table, top) ?? top;
+    else {
+      const anchor = anchorAt(previous.table, top);
+      top = (anchor && anchorTop(table, anchor)) ?? top;
+    }
     moveTo(clampTop(top, table.total, diffMetrics.viewport(el).height));
-  }, [table, moveTo, scrollRef]);
+  }, [table, chunks, source, moveTo, scrollRef]);
 
   useImperativeHandle(
     ref,
@@ -227,8 +297,8 @@ export function DiffRows({
     if (!el) return;
     const top = el.scrollTop;
     topRef.current = top;
-    const next = visibleItems(table, top, rangeHeight);
-    if (next[0] === mounted[0] && next.length === mounted.length) return;
+    const next = rangeAt(top);
+    if (next.length === mounted.length && next.every((item, i) => item === mounted[i])) return;
     // Committed before the frame is painted, or the new area shows blank.
     flushSync(() => setView((current) => ({ ...current, top })));
   }
@@ -264,6 +334,7 @@ export function DiffRows({
     // Unmounted rows take no part in layout, so the longest line has to set the scroll width.
     minWidth: split ? undefined : `calc(6rem + ${longestLine + 1}ch)`,
     tabSize: 4,
+    "--diff-number-width": `${numberDigits + 1}ch`,
     "--diff-view-width": view.width ? `${view.width}px` : undefined,
   } as CSSProperties;
 
@@ -276,7 +347,16 @@ export function DiffRows({
       data-scrollable
       data-diff-scroller
     >
+      <div aria-hidden className="h-0 select-none overflow-hidden font-mono text-[11px]">
+        <span ref={probeRef} className="inline-block whitespace-pre">
+          {PROBE_TEXT}
+        </span>
+      </div>
       <div
+        ref={contentRef}
+        onMouseDown={(e) => {
+          if (!e.shiftKey) lockSide(e.target as Node);
+        }}
         data-diff-content
         role="region"
         aria-label={label}

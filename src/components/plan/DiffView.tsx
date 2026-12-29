@@ -2,14 +2,16 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { DiffRows, type DiffRowsHandle } from "@/components/diff/DiffRows";
-import { buildDiffModel, type DiffModel } from "@/lib/diffModel";
-import { useAtomValue } from "jotai";
+import { buildDiffModel, mapChunks, type DiffModel, type ModelSection } from "@/lib/diffModel";
+import type { NoChunkReason } from "@/lib/prDiff";
+import { useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
 import { activeSessionFilesAtom } from "@/stores/files";
 import { zenModeAtom, zenActiveZoneAtom, prZenAtom, type CommitScope } from "@/stores/zenMode";
 import { conflictsZenOpenAtom } from "@/stores/conflict";
 import { filePickerOpenAtom } from "@/stores/rightPanel";
-import { ChevronUp, ChevronDown, ChevronRight, ChevronLeft, Maximize2 } from "lucide-react";
+import { toastsAtom } from "@/stores/toast";
+import { ChevronUp, ChevronDown, ChevronRight, ChevronLeft, Copy, Maximize2 } from "lucide-react";
 import {
   Tooltip,
   TooltipTrigger,
@@ -31,6 +33,35 @@ function relativePath(filePath: string): string {
   return parts.slice(-3).join("/");
 }
 
+const NO_CHUNK_MESSAGE: Record<Exclude<NoChunkReason, "rename">, string> = {
+  binary: "Binary file: no text diff",
+  "empty-new": "Empty file added",
+  "empty-deleted": "Empty file deleted",
+  mode: "File mode changed",
+};
+
+function noChunkMessage(sections: ModelSection[]): string {
+  const section = sections.find((s) => s.reason !== null);
+  if (!section?.reason) return "No changes";
+  if (section.reason !== "rename") return NO_CHUNK_MESSAGE[section.reason];
+  return `Renamed from ${section.renamedFrom} to ${section.ownFile}`;
+}
+
+interface ShownDiff {
+  source: string;
+  model: DiffModel;
+  active: number;
+  collapsed: Set<number>;
+}
+
+function nextShown(previous: ShownDiff | null, source: string, model: DiffModel): ShownDiff {
+  if (previous?.source !== source) return { source, model, active: 0, collapsed: new Set() };
+  const mapped = mapChunks(previous.model.chunks, model.chunks, previous.active, previous.collapsed);
+  return { source, model, ...mapped };
+}
+
+const NOTHING_COLLAPSED: ReadonlySet<number> = new Set();
+
 interface DiffViewProps {
   filePath: string;
   sessionId: string;
@@ -51,15 +82,18 @@ interface DiffViewProps {
 
 export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, inZen = false, onNavFile, commit = null }: DiffViewProps) {
   const { hint } = useShortcutHints();
-  const [model, setModel] = useState<DiffModel | null>(null);
+  const [shown, setShown] = useState<ShownDiff | null>(null);
+  const model = shown?.model ?? null;
   const chunks = useMemo(() => model?.chunks ?? [], [model]);
+  const activeHunk = shown?.active ?? 0;
+  const collapsedHunks = shown?.collapsed ?? NOTHING_COLLAPSED;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeHunk, setActiveHunk] = useState(0);
-  const [collapsedHunks, setCollapsedHunks] = useState<Set<number>>(new Set());
   const files = useAtomValue(activeSessionFilesAtom);
+  const setToasts = useSetAtom(toastsAtom);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<DiffRowsHandle>(null);
+  const requestRef = useRef(0);
 
   const fileTimestamp = commit ? 0 : (files.find((f) => f.path === filePath)?.timestamp ?? 0);
 
@@ -67,6 +101,8 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
     setLoading(true);
     setError(null);
 
+    const source = JSON.stringify([sessionId, filePath, commit?.scope, commit?.hash]);
+    const id = ++requestRef.current;
     const request = commit
       ? invoke<{ diff_text: string }>("get_commit_file_diff", {
           scope: commit.scope,
@@ -76,34 +112,39 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
       : invoke<{ diff_text: string }>("get_file_diff", { sessionId, filePath });
     request
       .then((res) => {
-        setModel(buildDiffModel(res.diff_text));
-        setActiveHunk(0);
-        setCollapsedHunks(new Set());
+        if (id !== requestRef.current) return;
+        const next = buildDiffModel(res.diff_text);
+        setShown((previous) => nextShown(previous, source, next));
+        setLoading(false);
       })
-      .catch((err: unknown) => setError(String(err)))
-      .finally(() => setLoading(false));
+      .catch((err: unknown) => {
+        if (id !== requestRef.current) return;
+        setError(String(err));
+        setLoading(false);
+      });
   }, [filePath, sessionId, commit?.hash, commit?.scope]);
 
   useEffect(() => {
     fetchDiff();
   }, [fetchDiff, fileTimestamp]);
 
+  const selectChunk = useCallback((index: number) => {
+    setShown((previous) => previous && { ...previous, active: index });
+  }, []);
+
   const navigateHunk = useCallback((direction: -1 | 1) => {
     const next = Math.max(0, Math.min(chunks.length - 1, activeHunk + direction));
     if (next === activeHunk) return;
-    setActiveHunk(next);
+    selectChunk(next);
     listRef.current?.scrollToChunk(next);
-  }, [chunks.length, activeHunk]);
+  }, [chunks.length, activeHunk, selectChunk]);
 
   const toggleCollapse = useCallback((index: number) => {
-    setCollapsedHunks((prev) => {
-      const next = new Set(prev);
-      if (next.has(index)) {
-        next.delete(index);
-      } else {
-        next.add(index);
-      }
-      return next;
+    setShown((previous) => {
+      if (!previous) return previous;
+      const collapsed = new Set(previous.collapsed);
+      if (!collapsed.delete(index)) collapsed.add(index);
+      return { ...previous, collapsed };
     });
   }, []);
 
@@ -205,7 +246,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [chunks.length, activeHunk, navigateHunk, toggleCollapse, listenerActive, onNavFile]);
 
-  if (loading && chunks.length === 0) {
+  if (loading && !shown) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 px-6">
         <ProgressBar className="max-w-32" />
@@ -214,7 +255,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
     );
   }
 
-  if (error) {
+  if (error || !shown) {
     return (
       <div className="flex h-full items-center justify-center">
         <span className="text-[11px] text-red-400">{error}</span>
@@ -222,18 +263,21 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
     );
   }
 
-  if (chunks.length === 0) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <span className="text-[11px] text-muted-foreground">No changes</span>
-      </div>
-    );
-  }
-
+  const { sections } = shown.model;
+  const shownFiles = new Set(chunks.map((chunk) => chunk.ownFile));
+  const copied = chunks.length > 0 ? sections.filter((s) => shownFiles.has(s.ownFile)) : sections;
+  const renamedFrom = copied.find((s) => s.renamedFrom !== null)?.renamedFrom;
   const changed = chunks.flatMap((chunk) => chunk.body);
   const adds = changed.filter((l) => l.type === "add").length;
   const removes = changed.filter((l) => l.type === "remove").length;
   const relPath = relativePath(filePath);
+
+  function copyDiff() {
+    const text = copied.map((section) => section.text).join("");
+    void invoke("terminal_clipboard_write", { text })
+      .then(() => setToasts({ message: "Diff copied", type: "success", skipHistory: true }))
+      .catch(() => setToasts({ message: "Copy failed", type: "error", skipHistory: true }));
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -275,7 +319,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
           <Tooltip>
             <TooltipTrigger className="cursor-default min-w-0">
               <span className="block truncate text-[11px] font-medium text-foreground/80 font-mono">
-                {relPath}
+                {renamedFrom ? `${renamedFrom} → ${relPath}` : relPath}
               </span>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="max-w-md">
@@ -323,6 +367,22 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
               </Tooltip>
             </div>
           )}
+          {copied.length > 0 && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    onClick={copyDiff}
+                    className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+                    aria-label="Copy diff"
+                  />
+                }
+              >
+                <Copy size={11} />
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="text-[10px]">Copy diff</TooltipContent>
+            </Tooltip>
+          )}
           {onOpenZen && (
             <Tooltip>
               <TooltipTrigger
@@ -342,17 +402,24 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
         </div>
       </div>
 
-      <DiffRows
-        ref={listRef}
-        scrollRef={scrollRef}
-        label="File diff"
-        chunks={chunks}
-        split={sideBySide}
-        activeChunk={activeHunk}
-        collapsed={collapsedHunks}
-        activeView={listenerActive}
-        onSelectChunk={setActiveHunk}
-      />
+      {chunks.length === 0 ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center px-3 py-2 text-center">
+          <span className="text-[11px] text-muted-foreground">{noChunkMessage(sections)}</span>
+        </div>
+      ) : (
+        <DiffRows
+          ref={listRef}
+          scrollRef={scrollRef}
+          label="File diff"
+          source={shown.source}
+          chunks={chunks}
+          split={sideBySide}
+          activeChunk={activeHunk}
+          collapsed={collapsedHunks}
+          activeView={listenerActive}
+          onSelectChunk={selectChunk}
+        />
+      )}
     </div>
   );
 }

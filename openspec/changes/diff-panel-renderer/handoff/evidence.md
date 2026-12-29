@@ -150,3 +150,27 @@ Choices beyond the plan text:
 - The draft field reads `event.code`.
 
 Not verified (happy-dom has no layout): the "fully in view" check of `a` against a real measured note, focus and caret while the list scrolls, and `Esc` and `Ctrl+Enter` by `event.code` in WebKitGTK. All are in the walk of task 13.5.
+
+## Groups 9 to 12 — implementation (2026-12-29)
+
+```
+$ npx tsc --noEmit                                       exit 0
+$ npx vitest run src/components/diff src/components/git src/components/plan src/lib src/styles src/test --maxWorkers=3
+  Test Files  207 passed (207); Tests  1818 passed (1818)
+$ npx vite build                                         built
+$ git hash-object of every file in .red-tests            17 of 17 match
+```
+
+`npx vitest run src/components/diff` passed 6 more times in a row (49 of 49 each).
+
+Choices beyond the plan text:
+
+- Word marks are made after the first paint, in the same queue as the colours and ahead of them. With marks at first paint, the locked `prDiffView.test.tsx` ("Collapsed chunks survive a file round trip") fails, because it finds a whole line by its text. That lookup still runs before the marks arrive only because it is the first thing after the refresh.
+- Each mounted line asks for its own marks and colours (`DiffCode`), so the Guide view needs no extra wiring and no block renders again when they arrive.
+- A request that nobody holds is dropped when the queue reaches it, not at release, so a commit that swaps rows does not restart a shared parse.
+- The active separator keeps `--foreground` for its title: `--primary` text is unreadable in `v12-mono-vampire`. The bar, border and tint use `--primary`.
+- The Guide chunk header keeps its old look; only its lines use the new rows.
+
+Parse cost measured once in Node on 2,000 lines: TSX 83 ms in steps of at most 5 ms, then one unsliced `highlightTree` of 12 ms. A segment with syntax errors is parsed up to 5 times, so its colours can take about a second to show.
+
+Not verified (happy-dom has no layout or paint): every colour, pattern and bar on screen (task 9.3), that marks and colours appear after the first paint in WebKitGTK, scroll smoothness while a large file is coloured, and a selection made while a line is still being coloured. All belong to tasks 9.3, 13.4 and 13.5.

@@ -58,25 +58,25 @@
 
 ## 9. Look: rows and header
 
-- [ ] 9.1 Test (Red): "Header proportion"
-- [ ] 9.2 Add the separator, gutter, change bar, header, active state in `--primary` and empty-cell pattern.
+- [x] 9.1 Test (Red): "Header proportion"
+- [x] 9.2 Add the separator, gutter, change bar, header, active state in `--primary` and empty-cell pattern.
 - [ ] 9.3 Screenshot check: unified and split, dark and light, against plan.md "Colour values".
 
 ## 10. Look: word marks
 
-- [ ] 10.1 Test (Red): "Word marks"
-- [ ] 10.2 Add `src/lib/wordDiff.ts` and the marks.
+- [x] 10.1 Test (Red): "Word marks"
+- [x] 10.2 Add `src/lib/wordDiff.ts` and the marks.
 
 ## 11. Look: syntax colours
 
-- [ ] 11.1 Test (Red): "Colours in a CSS fragment", "A chunk that starts inside a comment", "A language without a parser"
-- [ ] 11.2 Add `src/lib/diffHighlight.ts`: parsers, segments, prefixes, 8 ms queue, mounted blocks only.
+- [x] 11.1 Test (Red): "Colours in a CSS fragment", "A chunk that starts inside a comment", "A language without a parser"
+- [x] 11.2 Add `src/lib/diffHighlight.ts`: parsers, segments, prefixes, 8 ms queue, mounted blocks only.
 
 ## 12. Themes and Guide view
 
-- [ ] 12.1 Test (Red): "Contrast in all themes", "Guide rows"
-- [ ] 12.2 Add the variables to `globals.css` with the dracula and monokai overrides.
-- [ ] 12.3 Use `DiffRow` in `PrGuide.tsx` with marks and colours; delete `PrDiffRow.tsx`.
+- [x] 12.1 Test (Red): "Contrast in all themes", "Guide rows"
+- [x] 12.2 Add the variables to `globals.css` with the dracula and monokai overrides.
+- [x] 12.3 Use `DiffRow` in `PrGuide.tsx` with marks and colours; delete `PrDiffRow.tsx`.
 
 ## 13. Verification
 

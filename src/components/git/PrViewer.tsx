@@ -65,7 +65,7 @@ import { useShortcutHints } from "@/hooks/useShortcutHints";
 import { diffFiles, fileLineCounts } from "@/lib/prDiff";
 import { buildDiffModel, mapChunks, type DiffChunk, type DiffModel } from "@/lib/diffModel";
 import { DiffRows, type DiffNote, type DiffRowsHandle } from "@/components/diff/DiffRows";
-import { CopyDiffButton } from "@/components/diff/DiffHeader";
+import { CopyDiffButton, DiffPath, DiffStat } from "@/components/diff/DiffHeader";
 import { PrDraftNote, PrSavedNote } from "@/components/git/PrNotes";
 import { fetchPrDiff } from "@/lib/prDiffFetch";
 import { isEarlierGuide, locateChunk } from "@/lib/prGuide";
@@ -940,7 +940,9 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                 }
               >
                 <FolderOpen size={11} />
-                <span className="font-mono text-foreground/85 truncate max-w-[18rem]">{selectedFile}</span>
+                <span className="font-mono text-foreground/85 truncate max-w-[18rem]">
+                  <DiffPath path={selectedFile} />
+                </span>
                 <span className="text-muted-foreground/60 tabular-nums">
                   {prFiles.length > 0 && `· ${prFiles.indexOf(selectedFile) + 1}/${prFiles.length}`}
                 </span>
@@ -949,9 +951,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
             </Tooltip>
             <span className="text-muted-foreground/40">·</span>
             <span className="font-mono">
-              <span className="text-green-400">+{fileStats[selectedFile]?.adds ?? 0}</span>
-              <span className="text-muted-foreground/40 px-0.5">/</span>
-              <span className="text-red-400">-{fileStats[selectedFile]?.removes ?? 0}</span>
+              <DiffStat adds={fileStats[selectedFile]?.adds ?? 0} removes={fileStats[selectedFile]?.removes ?? 0} />
             </span>
             {visibleHunks.length > 0 && (
               <span className="ml-auto shrink-0 flex items-center gap-1">

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { DiffRows, type DiffRowsHandle } from "@/components/diff/DiffRows";
-import { CopyDiffButton } from "@/components/diff/DiffHeader";
+import { CopyDiffButton, DiffPath, DiffStat } from "@/components/diff/DiffHeader";
 import { buildDiffModel, mapChunks, type DiffModel, type ModelSection } from "@/lib/diffModel";
 import type { NoChunkReason } from "@/lib/prDiff";
 import { useAtomValue } from "jotai";
@@ -311,7 +311,8 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
           <Tooltip>
             <TooltipTrigger className="cursor-default min-w-0">
               <span className="block truncate text-[11px] font-medium text-foreground/80 font-mono">
-                {renamedFrom ? `${renamedFrom} → ${relPath}` : relPath}
+                {renamedFrom && `${renamedFrom} → `}
+                <DiffPath path={relPath} />
               </span>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="max-w-md">
@@ -320,8 +321,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
           </Tooltip>
         </div>
         <div className="flex shrink-0 items-center gap-2 ml-2">
-          <span className="text-[10px] text-green-400">+{adds}</span>
-          <span className="text-[10px] text-red-400">-{removes}</span>
+          <DiffStat adds={adds} removes={removes} />
           {chunks.length > 1 && (
             <div className="flex items-center gap-0.5 ml-1">
               <span className="text-[10px] text-muted-foreground">

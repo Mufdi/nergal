@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useRef } from "react";
 import { useSetAtom } from "jotai";
 import { ChevronRight } from "lucide-react";
 import { MarkdownView } from "@/components/plan/MarkdownView";
-import { PrDiffRow } from "@/components/git/PrDiffRow";
+import { DiffRow } from "@/components/diff/DiffRow";
 import { PulseDots } from "@/components/ui/PulseDots";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import type { Hunk } from "@/lib/prDiff";
@@ -349,8 +349,10 @@ const GuideChunk = memo(function GuideChunk({
           </Tooltip>
         </div>
         {!collapsed && (
-          <div className="overflow-x-auto font-mono leading-[18px]">
-            {hunk.body.map((line, i) => <PrDiffRow key={i} line={line} />)}
+          <div className="overflow-x-auto font-mono text-[11px] leading-[18px]" style={{ tabSize: 4 }}>
+            <div className="w-max min-w-full">
+              {hunk.body.map((line, i) => <DiffRow key={i} chunk={hunk} row={{ kind: "line", line }} />)}
+            </div>
           </div>
         )}
       </div>

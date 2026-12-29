@@ -13,7 +13,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useAtomValue } from "jotai";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DiffRow } from "@/components/diff/DiffRow";
 import { diffMetrics, diffProbe, type DiffViewport } from "@/components/diff/diffMetrics";
@@ -125,20 +125,21 @@ function Separator({ chunk, active, collapsed, onSelect, slot, onToggle }: Separ
       data-active={active}
       onClick={() => onSelect(chunk.index)}
       style={{ height: `calc(${SEPARATOR_HEIGHT}px * var(--panel-text-scale, 1))` }}
-      className={`sticky left-0 flex w-[var(--diff-view-width)] cursor-pointer items-center gap-1 whitespace-nowrap border-t px-2 transition-colors ${
+      className={`sticky left-0 flex w-[var(--diff-view-width)] cursor-pointer items-center gap-1 whitespace-nowrap border-y border-l-2 px-2 transition-colors ${
         active
-          ? "border-t-blue-500/40 border-l-2 border-l-blue-500 bg-blue-500/15"
-          : "border-t-border/30 bg-secondary/30 hover:bg-secondary/50"
+          ? "border-y-primary/40 border-l-primary bg-primary/10"
+          : "border-y-border/40 border-l-transparent bg-secondary/40 hover:bg-secondary/70"
       }`}
     >
       {onToggle ? (
         <CollapseButton collapsed={collapsed} onToggle={() => onToggle(chunk.index)} />
-      ) : collapsed ? (
-        <ChevronRight size={10} className="shrink-0 text-muted-foreground/60" />
       ) : (
-        <ChevronLeft size={10} className="shrink-0 text-muted-foreground/40" />
+        <ChevronRight
+          size={10}
+          className={`shrink-0 text-muted-foreground/60 transition-transform ${collapsed ? "" : "rotate-90"}`}
+        />
       )}
-      <span className={`truncate text-[10px] ${active ? "text-blue-400" : "text-muted-foreground"}`}>
+      <span className={`truncate text-[10px] ${active ? "text-foreground" : "text-foreground/70"}`}>
         {chunkTitle(chunk)}
       </span>
       {chunk.gap > 0 && (
@@ -186,7 +187,7 @@ const Block = memo(function Block({
             onToggle={onToggleCollapse}
           />
         ) : (
-          <DiffRow key={i} row={row} />
+          <DiffRow key={i} chunk={item.chunk} row={row} />
         ),
       )}
     </div>

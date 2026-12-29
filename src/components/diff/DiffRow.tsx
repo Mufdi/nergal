@@ -1,82 +1,72 @@
 import { memo } from "react";
+import { DiffCode } from "@/components/diff/DiffCode";
 import type { DiffRowData } from "@/lib/diffLayout";
-import type { DiffLine, LineType } from "@/lib/prDiff";
-
-const LINE_BG: Partial<Record<LineType, string>> = {
-  add: "bg-green-500/10",
-  remove: "bg-red-500/10",
-};
-
-const LINE_TEXT: Partial<Record<LineType, string>> = {
-  add: "text-green-400",
-  remove: "text-red-400",
-  context: "text-foreground/70",
-};
-
-const NUMBER_TEXT: Partial<Record<LineType, string>> = {
-  add: "text-green-400/50",
-  remove: "text-red-400/50",
-  context: "text-muted-foreground/30",
-};
+import type { DiffLine, Hunk } from "@/lib/prDiff";
 
 function LineNumber({ side, line, split }: { side: "old" | "new"; line: DiffLine; split?: boolean }) {
   const number = side === "old" ? line.oldNum : line.newNum;
   const width = split ? "w-[var(--diff-number-width)]" : "w-10";
-  const shared = `inline-block ${width} shrink-0 select-none pr-1 text-right ${NUMBER_TEXT[line.type]}`;
+  const shared = `inline-block ${width} shrink-0 select-none pr-1 text-right`;
   return side === "old" ? (
-    <span data-old={number ?? undefined} className={`${shared} before:content-[attr(data-old)]`} />
+    <span data-diff-gutter data-old={number ?? undefined} className={`${shared} before:content-[attr(data-old)]`} />
   ) : (
-    <span data-new={number ?? undefined} className={`${shared} before:content-[attr(data-new)]`} />
+    <span data-diff-gutter data-new={number ?? undefined} className={`${shared} before:content-[attr(data-new)]`} />
   );
 }
 
-function Code({ side, line }: { side: "unified" | "old" | "new"; line: DiffLine }) {
+function Code({ side, chunk, line }: { side: "unified" | "old" | "new"; chunk: Hunk; line: DiffLine }) {
   const wrap = side === "unified" ? "whitespace-pre" : "min-w-0 whitespace-pre-wrap break-all";
   return (
     <>
       <span
-        className={`inline-block ${side === "unified" ? "w-4" : "w-[2ch]"} shrink-0 select-none text-center ${LINE_TEXT[line.type]}`}
+        data-diff-sign
+        className={`inline-block ${side === "unified" ? "w-4" : "w-[2ch]"} shrink-0 select-none text-center`}
       >
         {line.type === "add" ? "+" : line.type === "remove" ? "-" : " "}
       </span>
       <span
         data-diff-code={side}
         data-no-newline={line.noNewline ? "" : undefined}
-        className={`flex-1 ${wrap} ${LINE_TEXT[line.type]} data-[no-newline]:after:select-none data-[no-newline]:after:pl-2 data-[no-newline]:after:text-muted-foreground data-[no-newline]:after:content-['No_newline_at_end_of_file']`}
+        className={`flex-1 ${wrap} data-[no-newline]:after:select-none data-[no-newline]:after:pl-2 data-[no-newline]:after:text-muted-foreground data-[no-newline]:after:content-['No_newline_at_end_of_file']`}
       >
-        {line.content}
+        <DiffCode chunk={chunk} line={line} />
       </span>
     </>
   );
 }
 
-function Cell({ side, line }: { side: "old" | "new"; line: DiffLine | null }) {
+function Cell({ side, chunk, line }: { side: "old" | "new"; chunk: Hunk; line: DiffLine | null }) {
   const edge = side === "old" ? "border-r border-border/20" : "";
-  if (!line) return <div data-diff-cell={side} className={`w-1/2 min-w-0 bg-secondary/10 px-1 ${edge}`} />;
+  if (!line) return <div data-diff-cell={side} data-diff-empty className={`w-1/2 min-w-0 px-1 ${edge}`} />;
   return (
     <div data-diff-cell={side} className={`flex w-1/2 min-w-0 px-1 ${edge}`}>
-      <div className={`flex min-w-0 flex-1 ${LINE_BG[line.type] ?? ""}`}>
+      <div data-diff-line={line.type} className="flex min-w-0 flex-1">
         <LineNumber side={side} line={line} split />
-        <Code side={side} line={line} />
+        <Code side={side} chunk={chunk} line={line} />
       </div>
     </div>
   );
 }
 
-export const DiffRow = memo(function DiffRow({ row }: { row: Exclude<DiffRowData, { kind: "separator" }> }) {
+interface DiffRowProps {
+  chunk: Hunk;
+  row: Exclude<DiffRowData, { kind: "separator" }>;
+}
+
+export const DiffRow = memo(function DiffRow({ chunk, row }: DiffRowProps) {
   if (row.kind === "pair") {
     return (
       <div data-diff-row="line" className="flex">
-        <Cell side="old" line={row.left} />
-        <Cell side="new" line={row.right} />
+        <Cell side="old" chunk={chunk} line={row.left} />
+        <Cell side="new" chunk={chunk} line={row.right} />
       </div>
     );
   }
   return (
-    <div data-diff-row="line" className={`flex ${LINE_BG[row.line.type] ?? ""}`}>
+    <div data-diff-row="line" data-diff-line={row.line.type} className="flex">
       <LineNumber side="old" line={row.line} />
       <LineNumber side="new" line={row.line} />
-      <Code side="unified" line={row.line} />
+      <Code side="unified" chunk={chunk} line={row.line} />
     </div>
   );
 });

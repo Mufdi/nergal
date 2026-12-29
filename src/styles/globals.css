@@ -130,6 +130,25 @@
   --theme-font-interface: "Geist Variable", "Inter", system-ui, sans-serif;
   --theme-font-terminal: "JetBrains Mono", "Fira Code", "Cascadia Code", monospace;
   --theme-font-markdown: "Geist Variable", "Inter", system-ui, sans-serif;
+
+  --diff-syntax-keyword: #d8a0ea;
+  --diff-syntax-string: #a9d18c;
+  --diff-syntax-number: #e0ac7a;
+  --diff-syntax-comment: #a4abba;
+  --diff-syntax-type: #e9c989;
+  --diff-syntax-function: #7fc0f5;
+  --diff-syntax-property: #f0a0a7;
+  --diff-syntax-tag: #f0a0a7;
+  --diff-syntax-operator: #8ed3dc;
+  --diff-syntax-meta: #a4abba;
+  --diff-add: #22c55e;
+  --diff-del: #ef4444;
+  --diff-add-row: color-mix(in srgb, var(--diff-add) 10%, transparent);
+  --diff-add-gutter: color-mix(in srgb, var(--diff-add) 16%, transparent);
+  --diff-add-word: color-mix(in srgb, var(--diff-add) 20%, transparent);
+  --diff-del-row: color-mix(in srgb, var(--diff-del) 10%, transparent);
+  --diff-del-gutter: color-mix(in srgb, var(--diff-del) 16%, transparent);
+  --diff-del-word: color-mix(in srgb, var(--diff-del) 20%, transparent);
 }
 
 /* The legacy `.dark` class block was removed (2026-05-07). `:root` defines
@@ -202,6 +221,25 @@
   --terminal-ansi-13: #a475f9;
   --terminal-ansi-14: #3192aa;
   --terminal-ansi-15: #8c959f;
+
+  --diff-syntax-keyword: #6d28d9;
+  --diff-syntax-string: #0f5a25;
+  --diff-syntax-number: #0b5c73;
+  --diff-syntax-comment: #52525b;
+  --diff-syntax-type: #0b5c73;
+  --diff-syntax-function: #1e40af;
+  --diff-syntax-property: #18181b;
+  --diff-syntax-tag: #a11616;
+  --diff-syntax-operator: #a11616;
+  --diff-syntax-meta: #52525b;
+  --diff-add: #16a34a;
+  --diff-del: #dc2626;
+  --diff-add-row: color-mix(in srgb, var(--diff-add) 9%, transparent);
+  --diff-add-gutter: color-mix(in srgb, var(--diff-add) 15%, transparent);
+  --diff-add-word: color-mix(in srgb, var(--diff-add) 14%, transparent);
+  --diff-del-row: color-mix(in srgb, var(--diff-del) 9%, transparent);
+  --diff-del-gutter: color-mix(in srgb, var(--diff-del) 15%, transparent);
+  --diff-del-word: color-mix(in srgb, var(--diff-del) 14%, transparent);
 }
 
 /* ── Theme: v6 Nothing — adapted from R0122 nothing-design-skill.
@@ -485,6 +523,8 @@
   --terminal-ansi-13: #ff92df;
   --terminal-ansi-14: #a4ffff;
   --terminal-ansi-15: #ffffff;
+
+  --diff-add-word: color-mix(in srgb, var(--diff-add) 13%, transparent);
 }
 
 /* ── Theme: v10 Monokai — Wimer Hazenberg's iconic warm-dark with
@@ -535,6 +575,8 @@
   --terminal-ansi-13: #ae81ff;
   --terminal-ansi-14: #a1efe4;
   --terminal-ansi-15: #f9f8f5;
+
+  --diff-add-word: color-mix(in srgb, var(--diff-add) 15%, transparent);
 }
 
 /* ── Theme: v11 Tokyo Night — deep blue canvas with cyan-blue accent
@@ -585,6 +627,8 @@
   --terminal-ansi-13: #bb9af7;
   --terminal-ansi-14: #7dcfff;
   --terminal-ansi-15: #c0caf5;
+
+  --diff-add-gutter: color-mix(in srgb, var(--diff-add) 13%, transparent);
 }
 
 /* ── Theme: v12 Mono Vampire — same surfaces and JetBrains Mono chrome
@@ -1352,6 +1396,39 @@ body {
   [data-text-scope="panel"] .md\:text-xs { font-size: var(--text-xs); }
   [data-text-scope="panel"] .md\:text-sm { font-size: var(--text-sm); }
 }
+
+[data-diff-line] { color: color-mix(in srgb, var(--foreground) 88%, transparent); }
+[data-diff-line="add"] { background: var(--diff-add-row); }
+[data-diff-line="remove"] { background: var(--diff-del-row); }
+[data-diff-gutter] { color: color-mix(in srgb, var(--foreground) 62%, transparent); }
+[data-diff-line="add"] > [data-diff-gutter] {
+  color: color-mix(in srgb, var(--foreground) 70%, transparent);
+  background: var(--diff-add-gutter);
+}
+[data-diff-line="remove"] > [data-diff-gutter] {
+  color: color-mix(in srgb, var(--foreground) 70%, transparent);
+  background: var(--diff-del-gutter);
+}
+[data-diff-line="add"] > :first-child { box-shadow: inset 2px 0 var(--diff-add); }
+[data-diff-line="remove"] > :first-child { box-shadow: inset 2px 0 var(--diff-del); }
+[data-diff-line="add"] [data-diff-word] { background: var(--diff-add-word); }
+[data-diff-line="remove"] [data-diff-word] { background: var(--diff-del-word); }
+[data-diff-empty] {
+  background: repeating-linear-gradient(-45deg, transparent 0 4px, var(--border) 4px 5px);
+}
+[data-syntax="keyword"] { color: var(--diff-syntax-keyword); }
+[data-syntax="string"] { color: var(--diff-syntax-string); }
+[data-syntax="number"] { color: var(--diff-syntax-number); }
+[data-syntax="comment"] { color: var(--diff-syntax-comment); }
+[data-syntax="type"] { color: var(--diff-syntax-type); }
+[data-syntax="function"] { color: var(--diff-syntax-function); }
+[data-syntax="property"] { color: var(--diff-syntax-property); }
+[data-syntax="tag"] { color: var(--diff-syntax-tag); }
+[data-syntax="operator"] { color: var(--diff-syntax-operator); }
+[data-syntax="meta"] { color: var(--diff-syntax-meta); }
+[data-segment="add"] { background: var(--diff-add); }
+[data-segment="remove"] { background: var(--diff-del); }
+[data-segment="none"] { background: var(--border); }
 
 /* A split copy takes one side only, so the other one shows no highlight. */
 [data-copy-side="old"] [data-diff-cell="new"] ::selection,

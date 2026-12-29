@@ -183,7 +183,23 @@ While a link or placeholder has the focus, the keys of its view SHALL act as wit
 
 ### Requirement: The arrows read the text of an issue
 
-In the detail and the tab of a Linear issue, and of an issue note of the vault, `ArrowDown` and `ArrowUp` SHALL move the cursor to the next action when it is in view. When the next action is below the visible text, or none is left, `ArrowDown` SHALL scroll the text by 48 px and the cursor SHALL stay. `ArrowUp` SHALL do the same upwards, and SHALL reach the start of the text before the cursor leaves it.
+In the detail and the tab of a Linear issue, and of an issue note of the vault, `ArrowDown` and `ArrowUp` SHALL move the cursor to the next action when it is in view. When the next action is below the visible text, or none is left, `ArrowDown` SHALL scroll the text by 48 px and the cursor SHALL stay. `ArrowUp` SHALL do the same upwards, and SHALL reach the start of the text before the cursor leaves it. In the floating detail of a Linear issue, whose properties are beside the text, `ArrowDown` and `ArrowUp` SHALL start in the text and stay in the column of the cursor. There `ArrowRight` SHALL move the cursor to the first property, and `ArrowLeft` SHALL bring it back to its place in the text, without a scroll of the text. With `Ctrl`, `Alt`, `Shift` or `Meta`, and in a text field, these two keys SHALL keep their other use.
+
+#### Scenario: The first Down reads the text of a floating issue
+
+- **GIVEN** the floating detail of a Linear issue, just opened, with a text 1,000 px longer than its view
+- **WHEN** the user presses `ArrowDown` and `ArrowDown`
+- **THEN** the text scrolls 48 px each time, to 96 px, and no property gets the cursor
+- **WHEN** the user presses `ArrowUp` 3 times
+- **THEN** the text is at 0 px and no action has the cursor
+
+#### Scenario: Right and Left move between the text and the properties
+
+- **GIVEN** the same detail with the text at 48 px
+- **WHEN** the user presses `ArrowRight`
+- **THEN** the cursor is on the state and the text is still at 48 px
+- **WHEN** the user presses `ArrowDown`, and then `ArrowLeft` and `ArrowDown`
+- **THEN** the cursor moves to the next property, then leaves the properties, and the text is at 96 px
 
 #### Scenario: Down scrolls the text before the comment field
 

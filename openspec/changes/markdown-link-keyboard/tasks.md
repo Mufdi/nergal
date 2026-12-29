@@ -54,12 +54,17 @@
 - [x] 9.1 Test (Red): "Enter on a footnote link keeps the focus on the link", "A note link to the note already open keeps its focus".
 - [x] 9.2 Follow a `#` link by scrolling its target into view, without a native fragment navigation (WebKitGTK clears the focus when that navigation ends). Resolve the target inside the same markdown view.
 - [x] 9.3 Move the focus to the panel only when the note link resolves to another note.
-- [x] 9.4 The number of a footnote gets a box, so its ring shows (walk finding). Screenshot check in 10.3.
-- [x] 9.5 The ring of a footnote number and of its return arrow goes outside the glyph (walk finding: it covered the number). Screenshot check in 10.3.
+- [x] 9.4 The number of a footnote gets a box, so its ring shows (walk finding). Screenshot check in 11.3.
+- [x] 9.5 The ring of a footnote number and of its return arrow goes outside the glyph (walk finding: it covered the number). Screenshot check in 11.3.
 
-## 10. Verification
+## 10. Review fix: arrows in the floating issue (FRI-789)
 
-- [x] 10.1 `npx tsc --noEmit`
-- [x] 10.2 `pnpm test`
-- [ ] 10.3 Walk: plan, spec, vault note, file preview, Linear tab, floating detail and transcript. Check `Tab`, `Enter`, `Escape` and the ring. Press `Enter` on a footnote link and check where the focus goes. Press `Enter` on a placeholder and on a link in annotation mode.
-- [ ] 10.4 Walk: with a link focused, check `Ctrl+Enter`, the leader key and `Space` in a Linear issue.
+- [x] 10.1 Test (Red), new `src/components/linear/linearDetailArrows.test.tsx`: "The first Down reads the text of a floating issue", "Right and Left move between the text and the properties"
+- [x] 10.2 `src/components/linear/LinearTaskView.tsx`: the arrows stay in the column of the cursor; `ArrowRight` and `ArrowLeft` change the column. Cause, reproduced with the whole app in the sandbox: the first 4 presses only moved a thin ring through the properties while the text stood still
+
+## 11. Verification
+
+- [x] 11.1 `npx tsc --noEmit`
+- [x] 11.2 `pnpm test`
+- [ ] 11.3 Walk: plan, spec, vault note, file preview, Linear tab, floating detail and transcript. Check `Tab`, `Enter`, `Escape` and the ring. Press `Enter` on a footnote link and check where the focus goes. Press `Enter` on a placeholder and on a link in annotation mode.
+- [ ] 11.4 Walk: with a link focused, check `Ctrl+Enter`, the leader key and `Space` in a Linear issue.

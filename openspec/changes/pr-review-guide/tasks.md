@@ -99,4 +99,4 @@
 - [x] 13.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
 - [x] 13.6 Manual: cancel a run. The `claude` process is gone from the process list
 - [x] 13.7 Revision 2: tsc, vitest, build and the Rust gates again
-- [ ] 13.8 Revision 2, sandbox with a simulated model: the guide writes itself, the changes show meanwhile, the bar stays in view, a long description, dark and light, a narrow panel and the full view
+- [x] 13.8 Revision 2, sandbox with a simulated model: the guide writes itself, the changes show meanwhile, the bar stays in view, a long description, dark and light, a narrow panel and the full view

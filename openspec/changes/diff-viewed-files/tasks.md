@@ -33,4 +33,4 @@
 - [x] 5.1 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`
 - [x] 5.2 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
 - [x] 5.3 Update `docs/patterns.md`
-- [ ] 5.4 Walk in the sandbox: mark in the panel, in the Files list and in the full view; edit the file from a shell; restart the app; the same in a pull request; dark and light
+- [x] 5.4 Walk in the sandbox: mark in the panel, in the Files list and in the full view; edit the file from a shell; restart the app; the same in a pull request; dark and light

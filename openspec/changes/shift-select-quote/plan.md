@@ -21,7 +21,7 @@ flowchart TD
 - **The frontend builds the quote in a pure module** (`quoteSelection.ts`: format the text, pick the route). Alternative: a quote flag in Rust. The frontend owns the selection, and `terminal_paste` stays a paste.
 - **Waiting rule**: plan review `pending_review` or `undelivered`, or `isAwaitingSession` (`src/lib/sessionIndicatorState.ts:17-19`): pending question, any attention record or root `blocked`. The reason is in the proposal. Alternative: let an `idle` root clear the records, as message delivery does. A record would then be a signal that Nergal ignores.
 - **Arm on `detail === 1` only.** A Shift drag that starts as a second click in place then copies. That is the safe direction.
-- **Shell panes are recognised by `::` in the terminal key**, as the backend does. Alternative: paste there too. A later Enter would run `> word` and truncate a file.
+- **Shell panes are recognised by `::` in the terminal key**, as the backend does. Alternative: paste there too. A later Enter would run the pasted text.
 - **The quote is not sent to the owner agent from a shell pane.** It would type into a terminal the user is not looking at.
 - **One trailing LF, inside the paste** (orchestrator default). Typing and a second quote start on a new line. Alternative: none, which joins two quotes on one line. Shell panes are excluded and `requireBracketed` holds, so the LF is inserted, not run.
 
@@ -65,5 +65,5 @@ Edge verdicts, no extra code:
 - PTY output can clear or replace the root status. The hook records still count.
 - The app can turn bracketed paste off between the check and the write. The window is microseconds; accepted.
 - The main pane can hold a plain shell after the agent exits. With bracketed paste on, the shell inserts the text and does not run it. Enter is the user's act.
-- A crashed agent can leave the mode on while a shell without bracketed paste reads. The LF would run `> word`. The `bash` and `zsh` prompts set the mode themselves; accepted.
+- A crashed agent can leave the mode on while a shell without bracketed paste reads. The LF would run the first row. The `bash` and `zsh` prompts set the mode themselves; accepted.
 - A selection scrolled partly off screen quotes only the visible rows, as drag copy does.

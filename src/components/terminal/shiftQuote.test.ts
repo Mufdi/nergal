@@ -226,7 +226,7 @@ describe("quote on Shift drag", { timeout: 20_000 }, () => {
     await settle();
 
     expect(writes()).toEqual([
-      { cmd: "terminal_paste", sessionId: "s1", text: "> error: boom\n>   at main.rs:3 ", requireBracketed: true },
+      { cmd: "terminal_paste", sessionId: "s1", text: "error: boom\n  at main.rs:3 ", requireBracketed: true },
     ]);
     expect(clipboard()).toEqual([]);
     expect(shownToasts()).toEqual([]);
@@ -300,7 +300,7 @@ describe("quote on Shift drag", { timeout: 20_000 }, () => {
     drag(canvas, [0, 0], [3, 4]);
     await settle();
 
-    expect(pastes().map((p) => p.text)).toEqual(["> a\n> \n> b "]);
+    expect(pastes().map((p) => p.text)).toEqual(["a\n\nb "]);
   });
 
   it("Wrapped rows quote as separate lines", async () => {
@@ -309,7 +309,7 @@ describe("quote on Shift drag", { timeout: 20_000 }, () => {
     drag(canvas, [0, 0], [2, 1]);
     await settle();
 
-    expect(pastes().map((p) => p.text)).toEqual(["> 0123456789\n> abc "]);
+    expect(pastes().map((p) => p.text)).toEqual(["0123456789\nabc "]);
   });
 
   it("Scrolled back rows are quoted as shown", async () => {
@@ -318,7 +318,7 @@ describe("quote on Shift drag", { timeout: 20_000 }, () => {
     drag(canvas, [0, 0], [6, 1]);
     await settle();
 
-    expect(pastes().map((p) => p.text)).toEqual(["> old one\n> old two "]);
+    expect(pastes().map((p) => p.text)).toEqual(["old one\nold two "]);
   });
 
   it("Split pane receives its own quote", async () => {
@@ -334,7 +334,7 @@ describe("quote on Shift drag", { timeout: 20_000 }, () => {
     await settle();
 
     expect(pastes().map(({ sessionId, text }) => ({ sessionId, text }))).toEqual([
-      { sessionId: "s2", text: "> from two " },
+      { sessionId: "s2", text: "from two " },
     ]);
   });
 
@@ -342,7 +342,7 @@ describe("quote on Shift drag", { timeout: 20_000 }, () => {
     const { canvas } = await agent({ rows: ["abc"] });
     drag(canvas, [0, 0], [2, 0]);
     await settle();
-    expect(pastes().map((p) => p.text)).toEqual(["> abc "]);
+    expect(pastes().map((p) => p.text)).toEqual(["abc "]);
     invoke.mockClear();
 
     mouse(canvas, "mousedown", [0, 0], SHIFT);
@@ -421,15 +421,15 @@ describe("quote on Shift drag", { timeout: 20_000 }, () => {
     drag(canvas, [0, 0], [Array.from(row).length - 1, 0]);
     await settle();
 
-    expect(pastes().map((p) => p.text)).toEqual(["> a[201~bcd e\n> rm x "]);
+    expect(pastes().map((p) => p.text)).toEqual(["a[201~bcd e\nrm x "]);
   });
 
   it.each([
-    { name: "two rows", rows: ["ls", "pwd"], quote: "> ls\n> pwd " },
-    { name: "a trailing CR", rows: ["ls\r"], quote: "> ls " },
-    { name: "a CR inside a row", rows: ["ls\rrm x"], quote: "> ls\n> rm x " },
-    { name: "a CR LF pair", rows: ["ls\r\nrm x"], quote: "> ls\n> rm x " },
-    { name: "Unicode line separators", rows: ["a\u2028b\u2029c"], quote: "> a\n> b\n> c " },
+    { name: "two rows", rows: ["ls", "pwd"], quote: "ls\npwd " },
+    { name: "a trailing CR", rows: ["ls\r"], quote: "ls " },
+    { name: "a CR inside a row", rows: ["ls\rrm x"], quote: "ls\nrm x " },
+    { name: "a CR LF pair", rows: ["ls\r\nrm x"], quote: "ls\nrm x " },
+    { name: "Unicode line separators", rows: ["a\u2028b\u2029c"], quote: "a\nb\nc " },
   ])("A quote never sends: $name", async ({ rows, quote }) => {
     const { canvas } = await agent({ rows });
 
@@ -440,14 +440,14 @@ describe("quote on Shift drag", { timeout: 20_000 }, () => {
   });
 
   it.each([
-    { name: "an end marker", row: "x\x1b[201~y", quote: "> x[201~y " },
-    { name: "a C1 end marker", row: "\u009b201~z", quote: "> 201~z " },
-    { name: "a marker that rejoins", row: "\x1b[20\x1b[201~1~", quote: "> [20[201~1~ " },
-    { name: "C0, DEL and C1 bounds", row: "\x00\x03\x04\x1f\x7f\u0080\u009fk", quote: "> k " },
+    { name: "an end marker", row: "x\x1b[201~y", quote: "x[201~y " },
+    { name: "a C1 end marker", row: "\u009b201~z", quote: "201~z " },
+    { name: "a marker that rejoins", row: "\x1b[20\x1b[201~1~", quote: "[20[201~1~ " },
+    { name: "C0, DEL and C1 bounds", row: "\x00\x03\x04\x1f\x7f\u0080\u009fk", quote: "k " },
     {
       name: "bidi and tag bounds",
       row: "\u061c\u200e\u200f\u202a\u202e\u2066\u2069\u{e0000}\u{e007f}k",
-      quote: "> k ",
+      quote: "k ",
     },
   ])("Terminal text never escapes the bracketed paste: $name", async ({ row, quote }) => {
     const { canvas } = await agent({ rows: [row] });

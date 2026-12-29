@@ -170,6 +170,6 @@ describe("quote on Shift drag, review regressions", { timeout: 20_000 }, () => {
     mouse(canvas, "mouseup", 3);
     await settle();
 
-    expect(pastes()).toEqual([{ sessionId: "s1", text: "> ab " }]);
+    expect(pastes()).toEqual([{ sessionId: "s1", text: "ab " }]);
   });
 });

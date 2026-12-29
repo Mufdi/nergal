@@ -8,7 +8,7 @@ In an agent terminal, a left drag that starts with Shift held and no Ctrl, Alt o
 
 - **GIVEN** agent terminal `s1` with rows `error: boom   ` and `  at main.rs:3`, and bracketed paste on
 - **WHEN** the user presses with Shift on row 1 column 1, drags to the last character of row 2, releases Shift, then releases the button
-- **THEN** `s1` receives one paste with the text `> error: boom` LF `>   at main.rs:3` and one space
+- **THEN** `s1` receives one paste with the text `error: boom` LF `  at main.rs:3` and one space
 - **AND** the clipboard is not written, no toast shows and nothing is submitted
 
 #### Scenario: Drag without Shift alone still copies
@@ -49,19 +49,19 @@ In an agent terminal, a left drag that starts with Shift held and no Ctrl, Alt o
 
 - **GIVEN** a 10 column terminal where `0123456789abc` wraps into `0123456789` and `abc`
 - **WHEN** the user drags over both rows with Shift
-- **THEN** the pasted text is `> 0123456789` LF `> abc` and one space
+- **THEN** the pasted text is `0123456789` LF `abc` and one space
 
 #### Scenario: Scrolled back rows are quoted as shown
 
 - **GIVEN** a view scrolled back 5 rows that shows `old one` and `old two`
 - **WHEN** the user drags over both rows with Shift
-- **THEN** the pasted text is `> old one` LF `> old two` and one space
+- **THEN** the pasted text is `old one` LF `old two` and one space
 
 #### Scenario: Split pane receives its own quote
 
 - **GIVEN** panes `s1` and `s2` side by side, with `s1` focused and `s2` showing `from two`
 - **WHEN** the user drags over `from two` in `s2` with Shift and releases over `s1`
-- **THEN** only `s2` receives the paste `> from two` and one space
+- **THEN** only `s2` receives the paste `from two` and one space
 
 #### Scenario: Window blur during the drag cancels the quote
 
@@ -80,19 +80,19 @@ In an agent terminal, a left drag that starts with Shift held and no Ctrl, Alt o
 
 ### Requirement: The quote has a fixed shape
 
-The quote SHALL hold the rows that a plain drag would copy. Characters are removed and replaced first. Then each row loses its trailing spaces, and blank rows at both ends are dropped. Each row SHALL be prefixed with `> `, and rows SHALL be joined by one LF. The quote SHALL end with exactly one space and no LF, so the user types on the last row. That space SHALL be inside the bracketed paste. The PTY SHALL receive no byte after the end of the paste, so the quote SHALL NOT submit.
+The quote SHALL hold the rows that a plain drag would copy. Characters are removed and replaced first. Then each row loses its trailing spaces, and blank rows at both ends are dropped. The rows SHALL have no prefix and SHALL be joined by one LF. The quote SHALL end with exactly one space and no LF, so the user types on the last row. That space SHALL be inside the bracketed paste. The PTY SHALL receive no byte after the end of the paste, so the quote SHALL NOT submit.
 
 #### Scenario: The quote ends with a space inside the paste
 
-- **GIVEN** an agent terminal with bracketed paste on and the quote `> a` followed by one space
+- **GIVEN** an agent terminal with bracketed paste on and the quote `a` followed by one space
 - **WHEN** the quote is encoded for the PTY
-- **THEN** the bytes are `ESC[200~> a`, one space, `ESC[201~`, with no CR and no byte after `ESC[201~`
+- **THEN** the bytes are `ESC[200~a`, one space, `ESC[201~`, with no CR and no byte after `ESC[201~`
 
 #### Scenario: Blank rows at both ends are dropped
 
 - **GIVEN** the five rows empty, `a`, empty, `b  ` and empty
 - **WHEN** the user drags over all five with Shift
-- **THEN** the pasted text is `> a` LF `> ` LF `> b` and one space
+- **THEN** the pasted text is `a`, two LF, `b` and one space
 
 ### Requirement: An unsafe quote becomes a copy
 
@@ -128,16 +128,16 @@ A quote SHALL reach a PTY only as a bracketed paste into an agent terminal. It S
 
 ### Requirement: A quote carries no control or invisible characters
 
-Before the paste, the quote SHALL lose every C0 control except LF, DEL, every C1 control, every bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), every tag character (U+E0000 to U+E007F) and every supplementary variation selector (U+E0100 to U+E01EF). A tab SHALL become one space. CR LF, CR, U+2028 and U+2029 SHALL become LF, and each resulting line SHALL get its own `> `.
+Before the paste, the quote SHALL lose every C0 control except LF, DEL, every C1 control, every bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), every tag character (U+E0000 to U+E007F) and every supplementary variation selector (U+E0100 to U+E01EF). A tab SHALL become one space. CR LF, CR, U+2028 and U+2029 SHALL become LF.
 
 #### Scenario: Hostile characters cannot leave the paste
 
 - **GIVEN** a selected row holding `a`, ESC, `[201~b`, BEL, U+009B, `c`, U+202E, `d`, U+E0041, tab, `e`, CR, `rm x`
 - **WHEN** the user drags over it with Shift
-- **THEN** the pasted text is `> a[201~bcd e` LF `> rm x` and one space
+- **THEN** the pasted text is `a[201~bcd e` LF `rm x` and one space
 
 #### Scenario: Supplementary variation selectors are removed
 
 - **GIVEN** a selected row `a`, U+E0100, U+E01EF, `b`
 - **WHEN** the user makes the Shift drag over it
-- **THEN** the paste is `> ab` and one space
+- **THEN** the paste is `ab` and one space

@@ -727,9 +727,9 @@ mouse-tracking app. Canonical: `terminalFind.ts`, `findState.ts`, `lineSelect.ts
 ### 15.2 Quote by Shift drag
 
 In an agent terminal, a left drag that starts with Shift alone, on the first press
-of a click series, pastes the selection into that terminal's prompt with `> ` before
-each row and a space at the end. It never submits. While the session may be waiting for an answer, or when
-bracketed paste is off, the unquoted selection goes to the clipboard with a toast.
+of a click series, pastes the selection into that terminal's prompt, unmarked, with a
+space at the end. It never submits. While the session may be waiting for an answer, or when
+bracketed paste is off, the selection goes to the clipboard with a toast.
 Shell panes and every other drag or click keep the plain copy. Canonical:
 `quoteSelection.ts`, `require_bracketed_payload` in `pty.rs`.
 

@@ -173,3 +173,17 @@ Tests: `src/components/git/prViewerPanel.test.tsx`. Before the fixes 7 of its ca
 - **M1.** Outside the full view, the whole key handler of `PrViewer` needs a target inside the panel or `focusZoneAtom` at `panel`. A viewer mounted outside any panel is not gated: only locked tests mount it so, and they send the keys to `body`.
 - **M1, the file picker.** Its shortcut works from every zone, and the picker reads its keys in the same handler. Opening it from another zone now moves the zone and the focus to the viewer.
 - **M2.** The viewer takes a newer cache text through `nextShown`, without another read. The panel does it when the full view closes, not while it is covered: nothing can act on it there, and the scenario "A refresh keeps the place" asks each view to keep its own diff while both are open.
+
+## Security fixes: the Rust half (L2, L3, part of M2)
+
+New tests in `src-tauri/src/commands/pr_guide_untrusted_tests.rs`. Four of the six failed on the old code; the other two guard against a fix that goes too far.
+
+| Finding | Change in `src-tauri/src/commands/pr_guide.rs` | Test |
+|---|---|---|
+| L2 | A model title equal to a title of Nergal, without regard to case, spaces and punctuation, arrives as `AI: <title>`. The run is not refused, because an honest model can also choose "Other changes" | `a_reserved_title_from_the_model_is_marked` |
+| L2 | `[chunk n]` in the title, the description, file names and code reaches the model as `(chunk n]`. An index such as `a[chunk + 1]` stays | `a_chunk_marker_of_the_author_does_not_reach_the_model`, `code_that_indexes_with_a_chunk_keeps_its_brackets` |
+| L3 | The name comes from the header lines that hold one name, else from the two equal halves of the `diff --git` line | `a_file_name_with_the_separator_of_the_header_is_read_whole`, `a_changed_line_that_looks_like_a_header_does_not_rename_its_file` |
+| M2 | A renamed file keeps "mode changed" in the model input; the rename used to erase it | `a_renamed_file_keeps_its_other_changes_in_the_input` |
+
+- M2 in the viewer: TypeScript reads how each file changed from the diff text, so Rust sends no field for it. The text of the generated section is in `src/lib/prGuide.ts`.
+- Not covered: a title that uses look-alike letters of another alphabet, and a file name that git quotes, which keeps its raw form when only the `diff --git` line names it.

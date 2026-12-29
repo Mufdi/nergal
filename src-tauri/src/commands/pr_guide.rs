@@ -38,6 +38,9 @@ const SECTIONS_MAX: usize = 12;
 const SECTION_TITLE_MAX_CHARS: usize = 80;
 const EXPLANATION_MAX_CHARS: usize = 600;
 
+/// Titles that the viewer gives to its own sections (`src/lib/prGuide.ts`).
+const RESERVED_TITLES: [&str; 3] = ["Generated and lock files", "Other changes", "All changes"];
+
 const INPUT_LABEL: &str = "PULL REQUEST";
 const INSTRUCTION: &str = "You write a review guide for a pull request. Group its numbered chunks \
 into sections, in the order in which a reviewer should read them: the core changes first, then \
@@ -186,16 +189,72 @@ struct Chunk {
     lines: Vec<String>,
 }
 
+enum Change {
+    Modified,
+    Added,
+    Deleted,
+    Renamed { from: String },
+    Copied { from: String },
+}
+
 struct DiffFile {
     name: String,
-    kind: String,
+    change: Change,
+    mode_changed: bool,
+    binary: bool,
     chunks: Vec<Chunk>,
 }
 
+impl DiffFile {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            change: Change::Modified,
+            mode_changed: false,
+            binary: false,
+            chunks: Vec::new(),
+        }
+    }
+
+    fn kind(&self) -> String {
+        let mut kind = match &self.change {
+            Change::Modified => "modified".to_string(),
+            Change::Added => "added".to_string(),
+            Change::Deleted => "deleted".to_string(),
+            Change::Renamed { from } => format!("renamed from {from}"),
+            Change::Copied { from } => format!("copied from {from}"),
+        };
+        if self.mode_changed {
+            kind.push_str(", mode changed");
+        }
+        if self.binary {
+            kind.push_str(", binary");
+        }
+        kind
+    }
+}
+
+/// Whether `rest`, the text after a `[`, reads as the rest of a `[chunk n]` line. The space before
+/// the number is required, so an index such as `a[chunk + 1]` in the code is left alone.
+fn continues_marker(rest: &str) -> bool {
+    let blank = |c: char| !c.is_ascii_graphic() && !c.is_alphanumeric();
+    let rest = rest.trim_start_matches(blank);
+    let Some((word, after)) = rest.split_at_checked("chunk".len()) else {
+        return false;
+    };
+    let number = after.trim_start_matches(blank);
+    word.eq_ignore_ascii_case("chunk")
+        && number.len() < after.len()
+        && number.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// Text of the author as the model gets it: it cannot hold a `[chunk n]` marker, which would name
+/// a chunk that is not there.
 fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| match c {
+    text.char_indices()
+        .map(|(at, c)| match c {
             '\n' | '\t' => c,
+            '[' if continues_marker(&text[at + 1..]) => '(',
             c if c.is_control() => ' ',
             c => c,
         })
@@ -210,28 +269,44 @@ fn prefix(text: &str, max_bytes: usize) -> &str {
     &text[..end]
 }
 
+/// The new name in a `diff --git` line, whose two names are not separated clearly: ` b/` can also be
+/// part of a name. Without a rename both names are equal, and that decides.
+fn header_name(header: &str) -> &str {
+    let same = header
+        .len()
+        .checked_sub("a/ b/".len())
+        .and_then(|both| header.get(header.len() - both / 2..))
+        .filter(|name| header == format!("a/{name} b/{name}"));
+    same.or_else(|| {
+        let (_, new) = header.strip_prefix("a/")?.split_once(" b/")?;
+        Some(new)
+    })
+    .unwrap_or(header)
+}
+
+fn single_name(line: &str) -> Option<&str> {
+    let name = line
+        .strip_prefix("rename to ")
+        .or_else(|| line.strip_prefix("copy to "))
+        .or_else(|| line.strip_prefix("--- a/"))
+        .or_else(|| line.strip_prefix("+++ b/"))?;
+    // Git ends a name that holds a space with a tab.
+    Some(name.strip_suffix('\t').unwrap_or(name))
+}
+
 /// Chunks are numbered as the viewer numbers them: by their `@@` lines, counted from 1.
 fn parse_files(diff: &str) -> Vec<DiffFile> {
     let mut files: Vec<DiffFile> = Vec::new();
     let mut number = 0;
-    let unnamed = |name: &str| DiffFile {
-        name: name.to_string(),
-        kind: "modified".to_string(),
-        chunks: Vec::new(),
-    };
     for line in diff.split_terminator('\n') {
         if let Some(header) = line.strip_prefix("diff --git ") {
-            let name = header
-                .strip_prefix("a/")
-                .and_then(|names| names.split_once(" b/"))
-                .map_or(header, |(_, new)| new);
-            files.push(unnamed(name));
+            files.push(DiffFile::new(header_name(header)));
             continue;
         }
         if line.starts_with("@@") {
             number += 1;
             if files.is_empty() {
-                files.push(unnamed(""));
+                files.push(DiffFile::new(""));
             }
             if let Some(file) = files.last_mut() {
                 file.chunks.push(Chunk {
@@ -246,18 +321,20 @@ fn parse_files(diff: &str) -> Vec<DiffFile> {
         };
         if let Some(chunk) = file.chunks.last_mut() {
             chunk.lines.push(printable(line));
+        } else if let Some(name) = single_name(line) {
+            file.name = name.to_string();
         } else if line.starts_with("new file") {
-            file.kind = "added".to_string();
+            file.change = Change::Added;
         } else if line.starts_with("deleted file") {
-            file.kind = "deleted".to_string();
+            file.change = Change::Deleted;
         } else if let Some(from) = line.strip_prefix("rename from ") {
-            file.kind = format!("renamed from {from}");
+            file.change = Change::Renamed { from: from.into() };
         } else if let Some(from) = line.strip_prefix("copy from ") {
-            file.kind = format!("copied from {from}");
+            file.change = Change::Copied { from: from.into() };
         } else if line.starts_with("Binary files") {
-            file.kind.push_str(", binary");
+            file.binary = true;
         } else if line.starts_with("new mode") {
-            file.kind.push_str(", mode changed");
+            file.mode_changed = true;
         }
     }
     files
@@ -279,7 +356,7 @@ fn listed_files(files: &[DiffFile]) -> Vec<(String, usize)> {
     let mut used = NOTES_RESERVE_BYTES;
     let mut listed = Vec::new();
     for file in files {
-        let line = printable(&format!("File: {} ({})", file.name, file.kind)).replace('\n', " ");
+        let line = printable(&format!("File: {} ({})", file.name, file.kind())).replace('\n', " ");
         let line = format!("{}\n", prefix(&line, FILE_LINE_MAX_BYTES));
         if used + line.len() > MARKERS_MAX_BYTES {
             break;
@@ -426,6 +503,22 @@ fn cut(text: &str, max_chars: usize) -> String {
     format!("{kept}…")
 }
 
+/// The viewer vouches for its own sections, so a title of the model cannot read like one of them.
+fn model_title(title: &str) -> String {
+    let title = title.trim();
+    let letters = |text: &str| -> String {
+        text.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let plain = letters(title);
+    if RESERVED_TITLES.iter().any(|own| letters(own) == plain) {
+        return cut(&format!("AI: {title}"), SECTION_TITLE_MAX_CHARS);
+    }
+    cut(title, SECTION_TITLE_MAX_CHARS)
+}
+
 /// `None` unless the answer has the asked shape and names a chunk that the model read.
 fn parse_answer(reply: &str, chunk_count: usize, not_read: &[usize]) -> Option<Vec<GuideSection>> {
     if reply.len() > ANSWER_MAX_BYTES {
@@ -440,7 +533,7 @@ fn parse_answer(reply: &str, chunk_count: usize, not_read: &[usize]) -> Option<V
         .into_iter()
         .take(SECTIONS_MAX)
         .map(|section| GuideSection {
-            title: cut(section.title.trim(), SECTION_TITLE_MAX_CHARS),
+            title: model_title(&section.title),
             explanation: cut(&section.explanation, EXPLANATION_MAX_CHARS),
             chunks: section
                 .chunks
@@ -588,3 +681,7 @@ mod pr_guide_description_tests;
 #[cfg(all(test, unix))]
 #[path = "pr_guide_read_tests.rs"]
 mod pr_guide_read_tests;
+
+#[cfg(test)]
+#[path = "pr_guide_untrusted_tests.rs"]
+mod pr_guide_untrusted_tests;

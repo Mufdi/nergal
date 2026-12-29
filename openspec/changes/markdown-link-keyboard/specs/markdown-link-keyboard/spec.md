@@ -181,6 +181,28 @@ While a link or placeholder has the focus, the keys of its view SHALL act as wit
 - **WHEN** the panel renders again with the same messages
 - **THEN** `t` is the same element and keeps the focus
 
+### Requirement: The arrows read the text of an issue
+
+In the detail and the tab of a Linear issue, and of an issue note of the vault, `ArrowDown` and `ArrowUp` SHALL move the cursor to the next action when it is in view. When the next action is below the visible text, or none is left, `ArrowDown` SHALL scroll the text by 48 px and the cursor SHALL stay. `ArrowUp` SHALL do the same upwards, and SHALL reach the start of the text before the cursor leaves it.
+
+#### Scenario: Down scrolls the text before the comment field
+
+- **GIVEN** an issue whose text is 1,000 px longer than its view, with the cursor on the last action before the comment field
+- **WHEN** the user presses `ArrowDown`
+- **THEN** the text scrolls 48 px and the cursor stays
+
+#### Scenario: Down scrolls a vault note after its last action
+
+- **GIVEN** a vault issue note longer than its view, with the cursor on its last action
+- **WHEN** the user presses `ArrowDown` and `ArrowUp`
+- **THEN** the text scrolls 48 px down and then 48 px up, and the cursor stays
+
+#### Scenario: A text that fits only moves the cursor
+
+- **GIVEN** an issue whose text fits in its view
+- **WHEN** the user presses `ArrowDown`
+- **THEN** the cursor moves to the next action
+
 ### Requirement: A note link that opens another note keeps the focus in the panel
 
 When a link with the focus opens another note in the same tab, the focus SHALL go to the panel. When the link points to the note that is already open, the focus SHALL stay on the link.

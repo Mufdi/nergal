@@ -65,7 +65,7 @@ import {
 } from "@/stores/linear";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { toastsAtom } from "@/stores/toast";
-import { nextNavKey } from "@/stores/detailNavCursor";
+import { nextNavKey, scrollTextFirst } from "@/stores/detailNavCursor";
 
 // ── Shared helpers ──
 
@@ -488,7 +488,14 @@ export function useLinearIssueController({
       e.preventDefault();
       e.stopPropagation();
       if (leavesComment) contentRef.current?.focus({ preventScroll: true });
-      setNavKey(nextNavKey(keys, leavesComment ? "comment" : navKey, e.code === "ArrowDown" ? "down" : "up"));
+      const current = leavesComment ? "comment" : navKey;
+      const direction = e.code === "ArrowDown" ? "down" : "up";
+      const next = nextNavKey(keys, current, direction);
+      const target =
+        next === current
+          ? null
+          : contentRef.current?.querySelector<HTMLElement>(`[data-nav-key="${CSS.escape(next ?? "")}"]`) ?? null;
+      setNavKey(scrollTextFirst(mainRef.current, target, direction) ? current : next);
     } else if ((e.code === "Enter" || e.code === "Space") && navKey) {
       e.preventDefault();
       e.stopPropagation();

@@ -27,7 +27,7 @@ import {
   refreshLinearVault,
   type VaultNoteView,
 } from "@/stores/linear";
-import { nextNavKey } from "@/stores/detailNavCursor";
+import { nextNavKey, scrollTextFirst } from "@/stores/detailNavCursor";
 import {
   isNestedPopupTarget,
   resolveVaultDetailKey,
@@ -228,11 +228,16 @@ export function useVaultNote({ target, variant, inScope, getRoot, onOpenTab }: U
       if (action === "none" && mode === "view" && inScope(el) && !isField(el) && !el?.closest("[data-floating-popup]")) {
         if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
         if (e.code === "ArrowDown" || e.code === "ArrowUp") {
-          const next = nextNavKey(visibleNavKeys(getRoot()), navKey, e.code === "ArrowDown" ? "down" : "up");
+          const root = getRoot();
+          const direction = e.code === "ArrowDown" ? "down" : "up";
+          const next = nextNavKey(visibleNavKeys(root), navKey, direction);
           if (next === null) return;
           e.preventDefault();
           e.stopPropagation();
-          setNavKey(next);
+          const nextEl =
+            next === navKey ? null : root?.querySelector<HTMLElement>(`[data-nav-key="${CSS.escape(next)}"]`) ?? null;
+          const scroller = root?.querySelector<HTMLElement>("[data-scrollable]") ?? null;
+          if (!scrollTextFirst(scroller, nextEl, direction)) setNavKey(next);
           return;
         }
         if ((e.code === "Enter" || e.code === "Space") && navKey) {

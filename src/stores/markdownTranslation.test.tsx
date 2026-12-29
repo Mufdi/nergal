@@ -88,7 +88,7 @@ describe("toggle and memory", () => {
     await world.setPlan("doc 1");
     await world.translate();
     expect(backend.requests).toHaveLength(22);
-  });
+  }, 30_000);
 
   it("A document without prose sends nothing", async () => {
     const world = await planWorld("```\nlet a = 1;\n```");

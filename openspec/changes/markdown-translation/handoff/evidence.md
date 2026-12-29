@@ -46,3 +46,7 @@ The locked test files of this change and of `shift-select-quote` keep their reco
 - Unchanged: in API key mode `run_backend` still reads the keyring on an async thread, as summaries do.
 
 Lock update: `summaryTranslation.test.tsx` 1986b254 to 15dca92f. Commit 53a81d4d added the test "Change language opens the settings at the field"; no assertion changed.
+
+## Ruling: more time for one locked test (2026-12-29)
+
+`src/stores/markdownTranslation.test.tsx`, "At most 20 translated documents stay in memory": its limit goes from 5 s to 30 s. It takes about 3 s alone and timed out in full runs on a loaded machine, and the 14 tests after it then failed too. No assertion changed. Old hash `e841f85365a4c4ac0d70b92981ddf0db56b278ee`, new hash `0d63f48d93723ae2ace9dec85b55b37343d46ec8`.

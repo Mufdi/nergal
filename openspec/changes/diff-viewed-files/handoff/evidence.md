@@ -79,3 +79,18 @@ Limits: git still quotes a name with a tab or a quote inside the diff text, so t
 - After a click on `Viewed`, `Space` pressed it again and the mark was undone. WebKitGTK reports `:focus-visible` on a button that the mouse focused once a key is pressed, so the old rule failed there and passed in the tests. The rule now also remembers the button that the mouse pressed. Test: `src/lib/keyboardFocus.test.ts`, with an element that matches as WebKitGTK does.
 - A folder cut to one letter read as part of the name (`salpha.ts`). It keeps room for three characters, so the ellipsis shows.
 - An open pull request does not read a newer head by itself: the viewer reads the diff when it opens and its copy is over 60 seconds old. That is how it was before this change.
+
+## Gates of the final tree (2026-12-29)
+
+`work-gates.sh 2eace046^ diff-viewed-files`, on `8ce9c2e6`. The range also holds the other changes of the batch.
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 1-3. Project gates | PASS | cargo test 5542, clippy and fmt clean, vitest 4201, tsc and vite build clean |
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | PENDING | round 1 on `6a2bf848` covered this change and its findings are fixed; round 2, over the code after it, is running |
+| 2. Red locks | PASS | 7 locked file(s), 0 edited by a later change |

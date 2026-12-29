@@ -240,3 +240,18 @@ The real `DiffView` in a production build of the page, in a WebKitGTK 2.50.4 win
 | 20,000 | one | split | 121 (131) | 33 (34) | 49 (63) | 33 |
 
 No blank frame in 150 scroll steps per run, checked at three heights. The first run, before `columnsOf` had its fast path, gave 274 ms for 20,000 lines in split with many chunks at load 4.4 to 4.9.
+
+## Gates of the final tree (2026-12-29)
+
+`work-gates.sh 89cebc2b^ diff-panel-renderer`, on `8ce9c2e6`. The range also holds the other changes of the batch.
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 1-3. Project gates | PASS | cargo test 5542, clippy and fmt clean, vitest 4201, tsc and vite build clean |
+| 5. Deps | WARN | this change adds no dependency; the lockfile changed in other changes of the range (`cargo audit`: 6 vulnerabilities, 10 warnings, not compared with the base) |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | PENDING | the script asks for it because of the other changes in the range; this one adds no command, permission or stored data. Round 2 covers its new code |
+| 2. Red locks | PASS | 17 locked file(s), 0 edited by a later change |

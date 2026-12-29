@@ -220,3 +220,18 @@ The fuzz script joined random markdown pieces and rendered the largest text that
 
 - The estimate is not a proof. A shape that the fuzz did not find can still be slow.
 - Not verified: the look of the marks, the frame and the file states in a webview, and render times in WebKitGTK.
+
+## Gates of the final tree (2026-12-29)
+
+`work-gates.sh 2eace046^ pr-review-guide`, on `8ce9c2e6`. The range also holds the other changes of the batch.
+
+| Gate | Result | Detail |
+|------|--------|--------|
+| 1-3. Project gates | PASS | cargo test 5542, clippy and fmt clean, vitest 4201, tsc and vite build clean |
+| 5. Deps | SKIP | no manifest or lockfile changed |
+| 6a. Placeholders | PASS | none |
+| 6b. Bar weakening | PASS | none |
+| 6c. Secrets | PASS | gitleaks clean |
+| 6d. Local paths | PASS | none |
+| B5. Security reviewer | PENDING | round 1 on `6a2bf848` covered this change and its findings are fixed; round 2, over the code after it, is running |
+| 2. Red locks | PASS | 22 locked file(s), 0 edited by a later change |

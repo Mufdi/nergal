@@ -513,7 +513,7 @@ fn append_capped(dst: &mut String, payload: &str, max_chars: usize) {
 
 /// Format characters (Unicode `Cf`) render as nothing or reorder the text
 /// around them, which lets a program disguise or spoof a notification.
-fn is_hidden_format(c: char) -> bool {
+pub(crate) fn is_hidden_format(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'

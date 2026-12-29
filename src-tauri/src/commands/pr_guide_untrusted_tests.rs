@@ -144,3 +144,39 @@ fn a_renamed_file_keeps_its_other_changes_in_the_input() {
         assert!(text.contains(line), "{text}");
     }
 }
+
+#[test]
+fn invisible_characters_of_the_author_are_visible_to_the_model() {
+    let hidden = [
+        '\u{61c}',
+        '\u{200b}',
+        '\u{200f}',
+        '\u{202a}',
+        '\u{202e}',
+        '\u{2066}',
+        '\u{2069}',
+        '\u{feff}',
+        '\u{e0000}',
+        '\u{e0041}',
+        '\u{e007f}',
+    ];
+    for c in hidden {
+        let diff = format!(
+            "diff --git a/f{c}1.ts b/f{c}1.ts\n--- a/f{c}1.ts\n+++ b/f{c}1.ts\n@@ -1 +1 @@ h{c}2\n-old\n+n{c}3\n"
+        );
+        let text = content(&format!("t{c}4"), &format!("d{c}5"), &diff);
+
+        assert!(!text.contains(c), "{c:?} in {text:?}");
+        for shown in [
+            "f\u{fffd}1",
+            "h\u{fffd}2",
+            "n\u{fffd}3",
+            "t\u{fffd}4",
+            "d\u{fffd}5",
+        ] {
+            assert!(text.contains(shown), "{c:?}: {shown:?} in {text:?}");
+        }
+    }
+    let plain = "é 漢字 \u{2010}\u{2029} עברית 🦀";
+    assert!(content("t", plain, "").contains(plain));
+}

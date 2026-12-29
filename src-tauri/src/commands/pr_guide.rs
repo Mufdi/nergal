@@ -14,6 +14,7 @@ use super::shared::blocking;
 use super::ship_pr::workspace_repo;
 use crate::db::SharedDb;
 use crate::mcp::summary::isolated::{self, AppEnv, IsolatedEnv, IsolatedError, error, failed};
+use crate::terminal::alerts::is_hidden_format;
 use crate::worktree::GhBin;
 
 const READ_LIMIT: Duration = Duration::from_secs(60);
@@ -249,13 +250,15 @@ fn continues_marker(rest: &str) -> bool {
 }
 
 /// Text of the author as the model gets it: it cannot hold a `[chunk n]` marker, which would name
-/// a chunk that is not there.
+/// a chunk that is not there, nor characters that a reviewer cannot see.
 fn printable(text: &str) -> String {
     text.char_indices()
         .map(|(at, c)| match c {
             '\n' | '\t' => c,
             '[' if continues_marker(&text[at + 1..]) => '(',
             c if c.is_control() => ' ',
+            // The last range is the tag letters, which can spell a whole hidden sentence.
+            c if is_hidden_format(c) || matches!(c, '\u{E0000}'..='\u{E007F}') => '\u{FFFD}',
             c => c,
         })
         .collect()

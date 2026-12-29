@@ -7,22 +7,22 @@
 
 ## 2. The session diff
 
-- [ ] 2.1 Test (Red): "V marks and unmarks the file", "Only the view with the keys takes the mark"
+- [x] 2.1 Test (Red): "V marks and unmarks the file", "Only the view with the keys takes the mark"
 - [x] 2.2 The store, `ViewedButton` and `V` in the diff panel
-- [ ] 2.3 Test (Red): "A commit has no mark", "A failed save returns the button" (and, in the webview, a viewed new file that is committed while its diff is open: one read, no button, no more reads), "A file without lines can be viewed"
+- [x] 2.3 Test (Red): "A commit has no mark", "A failed save returns the button" (and, in the webview, a viewed new file that is committed while its diff is open: one read, no button, no more reads), "A file without lines can be viewed"
 - [x] 2.4 The commit rule and the return on error
-- [ ] 2.5 Test (Red): "The agent edits a viewed file", "A reverted edit is viewed again", "One press clears a change made outside the agent", "An edit during the press shows as changed"
+- [x] 2.5 Test (Red): "The agent edits a viewed file", "A reverted edit is viewed again", "One press clears a change made outside the agent", "An edit during the press shows as changed"
 - [x] 2.6 The checks, the new read on another digest, and the rules for an answer (one store test each; also a press before the first answer, a failed first check, and an answer that misses one path)
 
 ## 3. The lists
 
-- [ ] 3.1 Test (Red): "The Files list shows both states", "The full view counts the viewed files", "No marks, no reads"
-- [ ] 3.2 Test (Red): "The full view loads its own marks", "The marks do not wait for the timer", "A press shows in the other views at once"
+- [x] 3.1 Test (Red): "The Files list shows both states", "The full view counts the viewed files", "No marks, no reads"
+- [x] 3.2 Test (Red): "The full view loads its own marks", "The marks do not wait for the timer", "A press shows in the other views at once"
 - [x] 3.3 The states in the Files list and in the full view
 
 ## 4. Pull requests
 
-- [ ] 4.1 Test (Red): "A push changes one of two viewed files", "Marks belong to one pull request", "V waits for the file picker to close", "V marks no file in the Guide view"
+- [x] 4.1 Test (Red): "A push changes one of two viewed files", "Marks belong to one pull request", "V waits for the file picker to close", "V marks no file in the Guide view"
 - [x] 4.2 The button, `V`, the hint, the picker and the PR file list
 
 ## 5. Verification

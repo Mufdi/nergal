@@ -348,6 +348,22 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
     ),
     ("get_session_git_info", Coverage::Covered("git.info")),
     ("get_file_diff", Coverage::Covered("git.diff")),
+    (
+        "set_file_viewed",
+        Coverage::NotAgentFacing("the mark says that the user looked at the diff"),
+    ),
+    (
+        "get_viewed_files",
+        Coverage::NotAgentFacing("viewed marks of the window's file lists"),
+    ),
+    (
+        "set_pr_file_viewed",
+        Coverage::NotAgentFacing("the mark says that the user looked at the diff"),
+    ),
+    (
+        "get_viewed_pr_files",
+        Coverage::NotAgentFacing("viewed marks of the window's file lists"),
+    ),
     ("list_openspec_changes", Coverage::Covered("openspec.list")),
     ("read_openspec_artifact", Coverage::Covered("openspec.read")),
     (

@@ -17,6 +17,7 @@ pub(crate) mod shared;
 pub(crate) mod ship_pr;
 pub(crate) mod tasks_costs;
 mod terminal_links;
+mod viewed_files;
 pub(crate) mod workspace_archive;
 pub(crate) mod workspace_delete;
 pub(crate) mod workspaces_sessions;
@@ -39,4 +40,8 @@ pub use session_layout::*;
 pub use ship_pr::*;
 pub use tasks_costs::*;
 pub use terminal_links::*;
+pub use viewed_files::*;
 pub use workspaces_sessions::*;
+
+#[cfg(test)]
+mod viewed_files_tests;

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -222,17 +222,22 @@ impl Database {
             .unwrap_or_else(|| dirs::home_dir().expect("home dir").join(".config"));
         let db_dir = config_dir.join("nergal");
         std::fs::create_dir_all(&db_dir)?;
-        let db_path = db_dir.join("nergal.db");
 
-        let conn = Connection::open(&db_path)
-            .with_context(|| format!("opening database: {}", db_path.display()))?;
+        let db = Self::open_at(&db_dir.join("nergal.db"))?;
+        db.migrate_from_json()?;
+
+        Ok(db)
+    }
+
+    /// Open (or create) the database at `path` with all migrations applied.
+    pub fn open_at(path: &Path) -> Result<Self> {
+        let conn = Connection::open(path)
+            .with_context(|| format!("opening database: {}", path.display()))?;
 
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
 
         let db = Self { conn };
         db.migrate()?;
-        db.migrate_from_json()?;
-
         Ok(db)
     }
 
@@ -311,6 +316,7 @@ impl Database {
             include_str!("../../migrations/039_workspace_archived.sql"),
             include_str!("../../migrations/040_session_summaries_fts.sql"),
             include_str!("../../migrations/041_session_artifact_history.sql"),
+            include_str!("../../migrations/042_viewed_files.sql"),
         ];
 
         for (i, sql) in migrations.iter().enumerate() {
@@ -410,12 +416,17 @@ pub use session_layout::SessionLayout;
 mod sessions;
 mod tasks_costs;
 mod transcripts;
+mod viewed_files;
 mod workspace_archive;
 mod workspaces;
 
 #[cfg(test)]
 #[path = "session_artifacts_tests.rs"]
 mod session_artifacts_tests;
+
+#[cfg(test)]
+#[path = "viewed_files_migration_tests.rs"]
+mod viewed_files_migration_tests;
 
 #[cfg(test)]
 mod tests {
@@ -916,7 +927,7 @@ mod tests {
             .conn
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 41);
+        assert_eq!(version, 42);
 
         let has_transcripts: i64 = db
             .conn

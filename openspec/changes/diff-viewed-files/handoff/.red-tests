@@ -1,0 +1,7 @@
+e0a67e50c7f27d075c94281d53de55de69876360 src/test/viewedWorld.tsx
+6f2508f0d0191da457677931c5b5e409987569de src/stores/viewedFiles.test.ts
+ea7560fee4e4aea5bdc72cb2eb9b83c8f5f44cc3 src/components/diff/viewedMark.test.tsx
+a6b211792cf7ee8e90ae740dcc06f747f7d13efe src/components/zen/viewedLists.test.tsx
+b49cafe4c6f7aea92e8840933aab161e4177a558 src/components/git/prViewed.test.tsx
+c077e499a81bba638e5e15b397544b87369fdf75 src-tauri/src/commands/viewed_files_tests.rs
+0f2d789d5be7f75aae22f38c07300b2d6fcf2e12 src-tauri/src/db/viewed_files_migration_tests.rs

@@ -5,6 +5,7 @@ use tauri::State;
 use super::shared::blocking;
 
 use super::shared::{resolve_session_branch, resolve_session_cwd};
+use super::viewed_files::diff_digest;
 use crate::db::SharedDb;
 
 #[tauri::command]
@@ -65,16 +66,21 @@ pub struct DiffResponse {
     pub file_path: String,
     pub diff_text: String,
     pub is_new: bool,
+    /// The digest that a viewed mark of this text stores.
+    pub digest: String,
+    /// A tracked file without changes: `diff_text` is then its whole content.
+    pub unchanged: bool,
 }
 
 /// Return the unified diff for a single file in a session's working directory.
 #[tauri::command]
-pub fn get_file_diff(
+pub async fn get_file_diff(
     db: State<'_, SharedDb>,
     session_id: String,
     file_path: String,
 ) -> Result<DiffResponse, String> {
-    file_diff_core(db.inner(), &session_id, &file_path)
+    let db = db.inner().clone();
+    blocking(move || file_diff_core(&db, &session_id, &file_path)).await
 }
 
 pub(crate) fn file_diff_core(
@@ -87,14 +93,19 @@ pub(crate) fn file_diff_core(
         resolve_session_cwd(&db, session_id)?
     };
 
-    let diff_text = crate::worktree::file_diff(&cwd, file_path).map_err(|e| e.to_string())?;
+    let crate::worktree::SessionFileDiff {
+        text: diff_text,
+        unchanged,
+    } = crate::worktree::session_file_diff(&cwd, file_path).map_err(|e| e.to_string())?;
 
     let is_new = diff_text.contains("new file mode") || diff_text.contains("/dev/null");
 
     Ok(DiffResponse {
         file_path: file_path.to_string(),
+        digest: diff_digest(&diff_text),
         diff_text,
         is_new,
+        unchanged,
     })
 }
 

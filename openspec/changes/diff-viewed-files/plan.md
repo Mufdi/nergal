@@ -43,3 +43,9 @@ Edge cases: the diff loads (no button until it shows); the file leaves the list 
 ## Builder coordination
 
 Group 1 (Rust) and the frontend can run at the same time against the signatures above. `DiffHeader.tsx`, `DiffView.tsx` and `PrViewer.tsx` are shared with `diff-panel-renderer`: start after its group 12 is committed.
+
+Interfaces the locked frontend tests rely on:
+
+- `@/stores/viewedFiles` exports `refreshViewedAtom` (set with `{ sessionId, paths }`), `toggleViewedAtom` (set with `{ sessionId, path, diffText, digest }`, the digest on screen) and `selectViewed(get, sessionId, path)`. The promises of both atoms never reject.
+- A list mark is an element with the accessible name `Viewed` or `Changed since viewed` inside the row. The header button is named `Viewed` and has `aria-pressed`; `Changed since viewed` is visible text beside it. The full view title says `N viewed` beside `Files (N)`. The PR hint bar has a hint `viewed`.
+- The 10 second check is a `setInterval`. The error notice says `Could not save the viewed mark`.

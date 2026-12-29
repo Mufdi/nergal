@@ -81,6 +81,26 @@ fn status_changed_files_and_diff_match_the_worktree_functions() {
 }
 
 #[test]
+fn the_diff_reads_a_path_with_brackets_as_written() {
+    let repo = repo_with_session(None);
+    let route = "app/[id]/page.tsx";
+    for path in [route, "app/i/page.tsx"] {
+        std::fs::create_dir_all(repo.path.join(path).parent().unwrap()).unwrap();
+        std::fs::write(repo.path.join(path), "one\n").unwrap();
+    }
+    git(&repo.path, &["add", "."]);
+    git(&repo.path, &["commit", "-m", "routes"]);
+    for path in [route, "app/i/page.tsx"] {
+        std::fs::write(repo.path.join(path), "two\n").unwrap();
+    }
+
+    let diff = file_diff_core(&repo.db, "S1", route).unwrap();
+
+    assert_eq!(diff.diff_text.matches("diff --git").count(), 1);
+    assert!(diff.diff_text.contains("a/app/[id]/page.tsx"));
+}
+
+#[test]
 fn stage_and_unstage_follow_the_selector() {
     let repo = repo_with_session(None);
     std::fs::write(repo.path.join("a.txt"), "changed\n").unwrap();

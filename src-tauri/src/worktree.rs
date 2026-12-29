@@ -1202,19 +1202,41 @@ pub fn remove_worktree_reclaiming(
     remove_worktree(repo_path, worktree_path)
 }
 
+/// The unified diff of one file against HEAD.
+pub struct SessionFileDiff {
+    pub text: String,
+    /// The file is tracked and has no changes, so `text` is its whole content.
+    pub unchanged: bool,
+}
+
+// `diff.mnemonicPrefix` and `diff.noprefix` give a staged new file another
+// header than an untracked one, which would end its viewed mark.
+const FIXED_DIFF_PREFIXES: [&str; 4] = [
+    "-c",
+    "diff.mnemonicPrefix=false",
+    "-c",
+    "diff.noprefix=false",
+];
+
+#[cfg(test)]
+pub fn file_diff(cwd: &Path, file_path: &str) -> Result<String> {
+    Ok(session_file_diff(cwd, file_path)?.text)
+}
+
 /// Get the unified diff for a single file against HEAD.
 ///
 /// For tracked files, runs `git diff HEAD -- <relative_path>`.
 /// For untracked/new files, runs `git diff --no-index /dev/null <relative_path>`.
 /// Converts absolute paths to cwd-relative so git output stays clean.
-pub fn file_diff(cwd: &Path, file_path: &str) -> Result<String> {
+pub fn session_file_diff(cwd: &Path, file_path: &str) -> Result<SessionFileDiff> {
     let rel_path = Path::new(file_path)
         .strip_prefix(cwd)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| file_path.to_string());
 
     let output = git()
-        .args(["diff", "HEAD", "--", &rel_path])
+        .args(FIXED_DIFF_PREFIXES)
+        .args(["--literal-pathspecs", "diff", "HEAD", "--", &rel_path])
         .current_dir(cwd)
         .output()
         .context("failed to execute git diff")?;
@@ -1222,8 +1244,13 @@ pub fn file_diff(cwd: &Path, file_path: &str) -> Result<String> {
     let stdout = String::from_utf8_lossy(&output.stdout);
 
     if !stdout.trim().is_empty() {
-        return Ok(stdout.into_owned());
+        return Ok(SessionFileDiff {
+            text: stdout.into_owned(),
+            unchanged: false,
+        });
     }
+    // Without a first commit this diff fails, and a staged file is still new.
+    let same_as_head = output.status.success();
 
     // Might be untracked — try --no-index against /dev/null
     let abs_path = if Path::new(file_path).is_absolute() {
@@ -1233,17 +1260,34 @@ pub fn file_diff(cwd: &Path, file_path: &str) -> Result<String> {
     };
 
     if !abs_path.exists() {
-        return Ok(String::new());
+        return Ok(SessionFileDiff {
+            text: String::new(),
+            unchanged: false,
+        });
     }
 
     let output = git()
+        .args(FIXED_DIFF_PREFIXES)
         .args(["diff", "--no-index", "/dev/null", &rel_path])
         .current_dir(cwd)
         .output()
         .context("failed to execute git diff --no-index")?;
 
     // --no-index returns exit code 1 when there are differences (not an error)
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(SessionFileDiff {
+        text: String::from_utf8_lossy(&output.stdout).into_owned(),
+        unchanged: same_as_head && is_tracked(cwd, &rel_path)?,
+    })
+}
+
+fn is_tracked(cwd: &Path, rel_path: &str) -> Result<bool> {
+    let output = git()
+        .args(["--literal-pathspecs", "ls-files", "--error-unmatch", "--"])
+        .arg(rel_path)
+        .current_dir(cwd)
+        .output()
+        .context("failed to execute git ls-files")?;
+    Ok(output.status.success())
 }
 
 /// Lines added/removed stats from `git diff --shortstat`.

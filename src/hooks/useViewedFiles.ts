@@ -5,7 +5,8 @@ import { refreshViewedAtom, selectViewed, type ViewedMark } from "@/stores/viewe
 
 const CHECK_INTERVAL_MS = 10_000;
 
-/// `revision` asks for one more check when it changes, as after a refresh of the list that owns `paths`.
+/// A list with its own refresh passes a `revision` that changes with each one. It then drives the
+/// checks alone: a timer and a listener here would double each of them.
 export function useViewedFiles(sessionId: string, paths: string[], revision?: unknown): void {
   const refresh = useSetAtom(refreshViewedAtom);
   const asked = [...new Set(paths)];
@@ -13,13 +14,14 @@ export function useViewedFiles(sessionId: string, paths: string[], revision?: un
   askedRef.current = asked;
   const setKey = JSON.stringify([...asked].sort());
   const empty = asked.length === 0;
+  const driven = revision !== undefined;
 
   useEffect(() => {
     if (!empty) void refresh({ sessionId, paths: askedRef.current });
   }, [refresh, sessionId, setKey, empty, revision]);
 
   useEffect(() => {
-    if (empty) return;
+    if (empty || driven) return;
     let active = true;
     const check = () => {
       if (active) void refresh({ sessionId, paths: askedRef.current });
@@ -31,7 +33,7 @@ export function useViewedFiles(sessionId: string, paths: string[], revision?: un
       void registration.then((unlisten) => unlisten()).catch(() => {});
       clearInterval(id);
     };
-  }, [refresh, sessionId, empty]);
+  }, [refresh, sessionId, empty, driven]);
 }
 
 export function useViewedMark(sessionId: string, path: string): ViewedMark | undefined {

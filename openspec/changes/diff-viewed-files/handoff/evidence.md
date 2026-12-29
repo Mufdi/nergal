@@ -46,3 +46,13 @@ Limits:
 - `git diff HEAD` reads the path as a pattern, as before: for `app/[id]/page.tsx` it can also match `app/i/page.tsx`.
 
 Not verified: the commands from the real webview, the migration on a copy of a real database, and the macOS and Windows checks of the CI.
+
+## Frontend, review findings L1 and L2
+
+Test first: the five new tests failed before the change (two in `viewedFilesOrder.test.ts`, three in `viewedKeys.test.tsx`).
+
+- L1, double checks: a list that passes a `revision` has no timer and no listener in the hook. The Files list now checks once for each refresh of its status.
+- L1, overlap: a path is in flight at most once. Paths that are already in flight wait in one queue per owner, which takes the union and the newest text, and runs as one call. Paths that are idle are asked at once, so two checks of different paths can run together: the locked test "Checks of different paths never cancel each other" needs that. The rule is per path, not one call per owner.
+- L1, one `git diff` for all paths: not done, because the text is not clearly the same. In a shared diff git can pair two marked paths as one rename. `--no-renames` avoids that, but an external diff, a submodule in log format and an unmerged path give text without a `diff --git` line to split at, and a file replaced by a folder gives sections of other paths. This is reasoning from the behaviour of git, not a measurement.
+- L2: `Space` stays with a button that has the keyboard focus, in the session diff as in the pull request viewer (which had the rule). The Files list also took `Space` (stage) and `Enter` from the buttons of a diff open inside it; it leaves both now. The rule uses `:focus-visible`, so after a mouse click `Space` still folds the chunk.
+- Gate: 2815 of 2822. The seven failures are all in `prViewerPanel.test.tsx`, an untracked file of the guide work that was in progress. The only `tsc` error is in that file too.

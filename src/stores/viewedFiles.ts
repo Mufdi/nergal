@@ -33,12 +33,21 @@ interface Track {
   queue: Promise<unknown>;
 }
 
+/// The requested paths, with the text of the file for a pull request.
+type CheckItems = Map<string, string | undefined>;
+
+interface Ledger {
+  tracks: Map<string, Track>;
+  running: Set<Promise<void>>;
+  queued: { items: CheckItems; done: Promise<void> } | null;
+}
+
 export interface OwnerMarks {
   files: ReadonlyMap<string, ViewedMark>;
   /// From a requested spelling to the path relative to the working directory.
   aliases: ReadonlyMap<string, string>;
   /// Mutable on purpose: it lives and goes with the owner, and no view reads it.
-  tracks: Map<string, Track>;
+  ledger: Ledger;
 }
 
 type MarksMap = Record<string, OwnerMarks>;
@@ -52,18 +61,24 @@ interface Owner {
   key: string;
   map: PrimitiveAtom<MarksMap>;
   closed: () => boolean;
+  ask: (items: CheckItems) => Promise<ViewedAnswer[]>;
 }
 
 const sessionOwner = (sessionId: string): Owner => ({
   key: sessionId,
   map: viewedFilesMapAtom,
   closed: () => isSessionClosed(sessionId),
+  ask: (items) => invoke("get_viewed_files", { sessionId, paths: [...items.keys()] }),
 });
 
 const prOwner = (workspaceId: string, prNumber: number): Owner => ({
   key: prAnnotationsKey(workspaceId, prNumber),
   map: viewedPrFilesMapAtom,
   closed: () => false,
+  ask: (items) => {
+    const files = [...items].map(([path, text]) => ({ path, diff_text: text ?? "" }));
+    return invoke("get_viewed_pr_files", { workspaceId, prNumber, files });
+  },
 });
 
 const NO_MARK: ViewedMark = { marked: null, current: null, answer: 0 };
@@ -98,12 +113,16 @@ export function prDiffState(mark: ViewedMark | undefined, text: string): ViewedS
 function marksOf(get: Getter, set: Setter, owner: Owner): OwnerMarks {
   const known = get(owner.map)[owner.key];
   if (known) return known;
-  const fresh: OwnerMarks = { files: new Map(), aliases: new Map(), tracks: new Map() };
+  const fresh: OwnerMarks = {
+    files: new Map(),
+    aliases: new Map(),
+    ledger: { tracks: new Map(), running: new Set(), queued: null },
+  };
   set(owner.map, (prev) => ({ ...prev, [owner.key]: fresh }));
   return fresh;
 }
 
-function trackOf(tracks: Map<string, Track>, path: string): Track {
+function trackOf({ tracks }: Ledger, path: string): Track {
   let track = tracks.get(path);
   if (!track) {
     track = {
@@ -138,12 +157,12 @@ function applyAnswers(
   owner: Owner,
   started: number,
   answers: ViewedAnswer[],
-  texts: ReadonlyMap<string, string> | null,
+  items: CheckItems,
 ) {
-  const { tracks } = marksOf(get, set, owner);
+  const { ledger } = marksOf(get, set, owner);
   const fresh = answers.filter(({ requested, path }) =>
     [requested, path].every((key) => {
-      const track = trackOf(tracks, key);
+      const track = trackOf(ledger, key);
       return track.saves === 0 && track.since <= started;
     }),
   );
@@ -151,38 +170,65 @@ function applyAnswers(
   const answer = ++clock;
   update(get, set, owner, (files, aliases) => {
     for (const { requested, path, marked, current } of fresh) {
-      trackOf(tracks, path).since = started;
+      trackOf(ledger, path).since = started;
       if (requested !== path) aliases.set(requested, path);
-      files.set(path, marked === null ? NO_MARK : { marked, current, answer, text: texts?.get(requested) });
+      files.set(path, marked === null ? NO_MARK : { marked, current, answer, text: items.get(requested) });
     }
   });
 }
 
-async function check(
+/// Asks for each path at most once at a time: a path in flight waits in the queue of its owner,
+/// and one call takes the whole queue.
+async function check(get: Getter, set: Setter, owner: Owner, items: CheckItems): Promise<void> {
+  if (items.size === 0 || owner.closed()) return;
+  const { ledger } = marksOf(get, set, owner);
+  const idle: CheckItems = new Map();
+  const busy: CheckItems = new Map();
+  for (const [path, text] of items) {
+    (trackOf(ledger, path).checks > 0 ? busy : idle).set(path, text);
+  }
+  const pending: Promise<void>[] = [];
+  if (idle.size > 0) {
+    const run = ask(get, set, owner, ledger, idle).finally(() => ledger.running.delete(run));
+    ledger.running.add(run);
+    pending.push(run);
+  }
+  if (busy.size > 0) {
+    ledger.queued ??= { items: new Map(), done: runQueue(get, set, owner, ledger) };
+    for (const [path, text] of busy) ledger.queued.items.set(path, text);
+    pending.push(ledger.queued.done);
+  }
+  await Promise.all(pending);
+}
+
+async function runQueue(get: Getter, set: Setter, owner: Owner, ledger: Ledger): Promise<void> {
+  do await Promise.race(ledger.running);
+  while ([...(ledger.queued?.items.keys() ?? [])].some((path) => trackOf(ledger, path).checks > 0));
+  const items = ledger.queued?.items;
+  ledger.queued = null;
+  if (items) await check(get, set, owner, items);
+}
+
+async function ask(
   get: Getter,
   set: Setter,
   owner: Owner,
-  paths: string[],
-  texts: ReadonlyMap<string, string> | null,
-  ask: () => Promise<ViewedAnswer[]>,
+  ledger: Ledger,
+  items: CheckItems,
 ): Promise<void> {
-  if (paths.length === 0 || owner.closed()) return;
-  const { tracks } = marksOf(get, set, owner);
-  const asked = paths.map((path) => trackOf(tracks, path));
+  const asked = [...items.keys()].map((path) => trackOf(ledger, path));
   const started = ++clock;
   for (const track of asked) track.checks++;
   try {
-    const answers = await ask();
-    if (!owner.closed()) applyAnswers(get, set, owner, started, answers, texts);
+    const answers = await owner.ask(items);
+    if (!owner.closed()) applyAnswers(get, set, owner, started, answers, items);
   } catch (err) {
     console.warn("[viewed] check failed:", err);
   }
-  asked.forEach((track, i) => {
+  for (const track of asked) {
     track.checks--;
-    const known = markOf(get(owner.map)[owner.key], paths[i]) !== undefined;
-    if (!known && track.checks > 0) return;
     for (const run of track.waiting.splice(0)) run();
-  });
+  }
 }
 
 interface Press {
@@ -196,8 +242,8 @@ interface Press {
 async function toggle(get: Getter, set: Setter, owner: Owner, press: Press): Promise<void> {
   if (owner.closed()) return;
   const { path, text, digest } = press;
-  const { tracks } = marksOf(get, set, owner);
-  const asked = trackOf(tracks, path);
+  const { ledger } = marksOf(get, set, owner);
+  const asked = trackOf(ledger, path);
   if (!markOf(get(owner.map)[owner.key], path) && asked.checks > 0) {
     await new Promise<void>((resolve) => asked.waiting.push(resolve));
     if (owner.closed()) return;
@@ -207,7 +253,7 @@ async function toggle(get: Getter, set: Setter, owner: Owner, press: Press): Pro
   const key = marks.aliases.get(path) ?? path;
   const before = marks.files.get(key);
   const removes = press.stateOnScreen(before) === "viewed";
-  const track = trackOf(tracks, key);
+  const track = trackOf(ledger, key);
   if (track.saves === 0) track.confirmed = before;
   track.saves++;
   const pressed = ++clock;
@@ -235,7 +281,7 @@ async function toggle(get: Getter, set: Setter, owner: Owner, press: Press): Pro
     const { confirmed } = track;
     // A check that began during the save may have read the mark from before it.
     track.since = ++clock;
-    trackOf(tracks, relative).since = track.since;
+    trackOf(ledger, relative).since = track.since;
     update(get, set, owner, (files, aliases) => {
       files.delete(key);
       if (relative !== key) aliases.set(key, relative);
@@ -248,9 +294,7 @@ async function toggle(get: Getter, set: Setter, owner: Owner, press: Press): Pro
 export const refreshViewedAtom = atom(
   null,
   (get, set, { sessionId, paths }: { sessionId: string; paths: string[] }) =>
-    check(get, set, sessionOwner(sessionId), paths, null, () =>
-      invoke<ViewedAnswer[]>("get_viewed_files", { sessionId, paths }),
-    ),
+    check(get, set, sessionOwner(sessionId), new Map(paths.map((path) => [path, undefined]))),
 );
 
 export const toggleViewedAtom = atom(
@@ -288,9 +332,7 @@ export const refreshViewedPrAtom = atom(
       get,
       set,
       prOwner(workspaceId, prNumber),
-      files.map((file) => file.path),
       new Map(files.map((file) => [file.path, file.diff_text])),
-      () => invoke<ViewedAnswer[]>("get_viewed_pr_files", { workspaceId, prNumber, files }),
     ),
 );
 

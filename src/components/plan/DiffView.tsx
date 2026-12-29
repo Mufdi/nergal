@@ -298,7 +298,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
           return;
         }
       }
-      if (e.code === "Space" && !e.altKey) {
+      if (e.code === "Space" && !e.altKey && !target?.matches("button:focus-visible")) {
         e.preventDefault();
         toggleCollapse(activeHunk);
       }

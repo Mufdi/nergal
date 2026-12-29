@@ -1,25 +1,29 @@
 // @vitest-environment happy-dom
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Provider } from "jotai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PrViewer } from "@/components/git/PrViewer";
+import { FilesChip } from "@/components/git/chips/FilesChip";
 import { DiffView } from "@/components/plan/DiffView";
 import { prDiffCacheMapAtom } from "@/stores/git";
 import { appStore } from "@/stores/jotaiStore";
 import { leaderPendingAtom } from "@/stores/leader";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { listState, markOf, viewedPrFilesMapAtom } from "@/stores/viewedFiles";
-import { installMetrics } from "@/test/diffWorld";
+import { focusZoneAtom } from "@/stores/shortcuts";
+import { installMetrics, separators } from "@/test/diffWorld";
 import {
   changedText,
   edit,
   expectPressed,
+  filesRow,
   nextCheck,
   pressV,
   SESSION,
   sessionStore,
   settle,
   viewedBackend,
+  viewedButton,
 } from "@/test/viewedWorld";
 
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
@@ -129,5 +133,66 @@ describe("V and the reads of the viewed files", () => {
 
     expect(listState(markOf(appStore.get(viewedPrFilesMapAtom)[`${ws}:12`], "b.ts"))).toBe("changed");
     expect(changedText()).not.toBeNull();
+  });
+
+  it("a button of the diff header that has the keyboard focus keeps its Space", async () => {
+    const backend = viewedBackend();
+    backend.write(A, ONE);
+    await showDiff();
+
+    for (const name of ["Viewed", "Copy diff"]) {
+      const button = screen.getByRole("button", { name });
+      act(() => button.focus());
+      expect(fireEvent.keyDown(button, { code: "Space" }), `${name} keeps Space`).toBe(true);
+    }
+    expect(separators()[0].textContent).not.toContain("hidden");
+
+    expect(fireEvent.keyDown(document.body, { code: "Space" })).toBe(false);
+    expect(separators()[0].textContent).toContain("hidden");
+  });
+
+  it("the Files list leaves Space and Enter to a focused button of its open diff", async () => {
+    const backend = viewedBackend();
+    backend.write(A, ONE);
+    backend.changes({ unstaged: [A] });
+    const store = sessionStore();
+    store.set(focusZoneAtom, "panel");
+    render(
+      <Provider store={store}>
+        <FilesChip sessionId={SESSION} ahead={0} />
+      </Provider>,
+    );
+    await settle();
+    fireEvent.click(filesRow("a.ts").querySelector("button")!);
+    await settle();
+    const button = viewedButton()!;
+    act(() => button.focus());
+
+    for (const code of ["Space", "Enter"]) {
+      expect(fireEvent.keyDown(button, { code }), `the button keeps ${code}`).toBe(true);
+    }
+    expect(backend.calls("git_stage_file")).toEqual([]);
+  });
+
+  it("the Files list checks its marks once for each refresh of its status", async () => {
+    const backend = viewedBackend();
+    backend.write(A, ONE);
+    backend.changes({ unstaged: [A] });
+    const store = sessionStore();
+    render(
+      <Provider store={store}>
+        <FilesChip sessionId={SESSION} ahead={0} />
+      </Provider>,
+    );
+    await settle();
+    const count = () => backend.calls("get_viewed_files").length;
+    expect(count()).toBe(1);
+
+    await nextCheck();
+    await nextCheck();
+    expect(count()).toBe(3);
+
+    await backend.agentEdit(store, A, ONE);
+    expect(count()).toBe(4);
   });
 });

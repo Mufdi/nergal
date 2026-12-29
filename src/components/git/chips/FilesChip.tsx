@@ -235,6 +235,7 @@ export function FilesChip({ sessionId, ahead, inZen = false }: FilesChipProps) {
         setFileCursor((i) => (i - 1 + flat.length) % flat.length);
         return;
       }
+      if ((e.code === "Space" || e.code === "Enter") && target?.matches("button:focus-visible")) return;
       if (e.code === "Space") {
         e.preventDefault();
         const entry = flat[fileCursorRef.current];

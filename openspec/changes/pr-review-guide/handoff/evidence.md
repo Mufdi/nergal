@@ -165,3 +165,11 @@ Only a webview can show: the sticky bar and the scroll margin, the cut at 240 px
 - `pr_guide_auto` (`src-tauri/src/config.rs`) is owned by the frontend, so it is not in `BACKEND_OWNED_CONFIG_KEYS`. A payload of `save_config` without it keeps the value on disk: `the_guide_setting_is_saved_and_survives_a_payload_without_it` in `config_misc.rs`. A payload that names an old value would still win, as for each frontend-owned key; the Settings panel sends only the changed keys.
 - The agent key is destructive when turned on (`src-tauri/src/ctl/commands/settable.rs`). Free mode skips the dialog, as for each key of that class.
 - Not verified: a real `gh`, and the macOS and Windows checks of CI. Off unix `GhBin` ignores its deadline, as it does for the guide.
+
+## Revision 2: review findings M1 and M2
+
+Tests: `src/components/git/prViewerPanel.test.tsx`. Before the fixes 7 of its cases failed: `G`, `J`, `V`, `A` and `M` on a sidebar row, and both cases of the newer diff.
+
+- **M1.** Outside the full view, the whole key handler of `PrViewer` needs a target inside the panel or `focusZoneAtom` at `panel`. A viewer mounted outside any panel is not gated: only locked tests mount it so, and they send the keys to `body`.
+- **M1, the file picker.** Its shortcut works from every zone, and the picker reads its keys in the same handler. Opening it from another zone now moves the zone and the focus to the viewer.
+- **M2.** The viewer takes a newer cache text through `nextShown`, without another read. The panel does it when the full view closes, not while it is covered: nothing can act on it there, and the scenario "A refresh keeps the place" asks each view to keep its own diff while both are open.

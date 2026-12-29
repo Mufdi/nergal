@@ -58,6 +58,7 @@ import { escapeHtml } from "@/lib/escapeHtml";
 import { mergeAfterConfirm, prViewerKeyAction } from "@/lib/prViewerKeys";
 import { appStore } from "@/stores/jotaiStore";
 import { leaderPendingAtom } from "@/stores/leader";
+import { focusZoneAtom } from "@/stores/shortcuts";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { PulseDots } from "@/components/ui/PulseDots";
 import { ShortcutKbd } from "@/components/ui/ShortcutKbd";
@@ -481,6 +482,21 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId, prNumber, fetchDiff, fetchChecks]);
 
+  // The full view and the prefetch also write the cache. A viewer that kept its older text
+  // would write a viewed mark over it. Below the full view it waits: nothing can act on it there.
+  const cachedText = prDiffCacheMap[prKey]?.text;
+  const covered = !inZen && anyZenOpen;
+  const shownText = current?.text;
+  useEffect(() => {
+    if (cachedText === undefined || covered || cachedText === shownText) return;
+    setError(null);
+    setShown((previous) =>
+      previous?.prKey === prKey && previous.text === cachedText
+        ? previous
+        : nextShown(previous, prKey, cachedText, buildDiffModel(cachedText)),
+    );
+  }, [cachedText, covered, shownText, prKey]);
+
   const navigateHunk = useCallback((direction: -1 | 1) => {
     const idx = visibleHunks.findIndex((h) => h.index === activeHunk);
     const next = visibleHunks[Math.max(0, Math.min(visibleHunks.length - 1, idx + direction))];
@@ -785,15 +801,18 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   requestMergeRef.current = requestMergeConfirm;
   openSessionRef.current = () => openSessionOnBranch(workspaceId, prNumber);
 
-  // Keyboard handling at window level, gated by `isActive` and Zen state.
-  // State-based gating (no DOM focus dependency): exactly one PrViewer
-  // listener is live at any moment, regardless of which element holds focus.
+  // Keyboard handling at window level, gated by `isActive` and Zen state, so
+  // exactly one PrViewer listener is live at any moment. Outside the full view
+  // it also needs the panel: a key meant for the sidebar must not act on the
+  // pull request, and G can start a paid model run.
   useEffect(() => {
     if (!isActive) return;
     if (!listenerActive) return;
     function handleKeyDown(e: KeyboardEvent) {
       if (document.querySelector('[data-slot="dialog-content"]')) return;
       const target = e.target as HTMLElement | null;
+      const panel = inZen ? null : containerRef.current?.closest("[data-focus-zone='panel']");
+      if (panel && !panel.contains(target) && appStore.get(focusZoneAtom) !== "panel") return;
       const inField = target?.tagName === "INPUT"
         || target?.tagName === "TEXTAREA"
         || !!target?.closest?.("[data-pr-draft]")
@@ -890,7 +909,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleHunks, prKey, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, pickerShown, prFiles, pickerCursor, selectedFile, setSelectedFile, view, guideShown, changes, openSection, hunks, canMarkViewed, viewedText]);
+  }, [visibleHunks, prKey, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, inZen, pickerShown, prFiles, pickerCursor, selectedFile, setSelectedFile, view, guideShown, changes, openSection, hunks, canMarkViewed, viewedText]);
 
   // External Ctrl+Shift+K → toggle the picker. When opened, snap the picker
   // cursor to the currently-selected file so j/k starts from a useful spot.
@@ -898,6 +917,11 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     if (!isActive || !listenerActive) return;
     function onToggle() {
       if (view === "guide") setViewMode({ key: prKey, view: "diff" });
+      // The shortcut works from every zone, and the picker is driven by keys that need the panel.
+      if (!inZen && !pickerShown && appStore.get(focusZoneAtom) !== "panel") {
+        appStore.set(focusZoneAtom, "panel");
+        containerRef.current?.focus();
+      }
       setPickerOpen((open) => {
         if (!open) {
           const idx = selectedFile ? prFiles.indexOf(selectedFile) : -1;
@@ -908,7 +932,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     }
     document.addEventListener("nergal:toggle-file-picker", onToggle);
     return () => document.removeEventListener("nergal:toggle-file-picker", onToggle);
-  }, [isActive, listenerActive, selectedFile, prFiles, view, prKey, setViewMode]);
+  }, [isActive, listenerActive, selectedFile, prFiles, view, prKey, setViewMode, inZen, pickerShown]);
 
   // Ctrl+Shift+R routes here when the user is on the PRs chip (see the
   // revise-or-resolve handler in shortcuts.ts). applyWithAgent is the same

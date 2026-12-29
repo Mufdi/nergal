@@ -125,14 +125,13 @@ export function SummarySection() {
   if (!loaded) return null;
 
   return (
-    <div className="space-y-4 border-t border-border/40 pt-4">
+    <div className="space-y-4 pt-1">
       <div className="space-y-1">
-        <h3 className="text-sm font-medium">AI session summaries</h3>
+        <h3 className="text-sm font-medium">AI summaries model</h3>
         <p className="text-xs text-muted-foreground">
-          Generate a short recap of each session, surfaced in the directory's{" "}
-          <code className="text-[11px]">summary</code> field. Off by default. Pick one backend —
-          the two are mutually exclusive. Translating a plan, spec, note or markdown preview sends
-          the document to the same model.
+          Writes a short recap of each session. The same model translates documents and writes pull
+          request guides, only when you ask, and gets the text it works on. Off by default. The two
+          options below exclude each other.
         </p>
       </div>
 

@@ -90,7 +90,7 @@ export function PrGuide({ prKey, workspaceId, prNumber, entry, running, error, e
             <button
               type="button"
               onClick={() => {
-                requestSettingsSection("mcp");
+                requestSettingsSection("ai-model");
                 setSettingsOpen(true);
               }}
               className={BUTTON}

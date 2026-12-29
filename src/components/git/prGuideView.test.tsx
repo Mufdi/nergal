@@ -210,7 +210,7 @@ describe("The answer and what the model read", () => {
     expect(appStore.get(settingsOpenAtom)).toBe(false);
     await click(button("Open Settings"));
     expect(appStore.get(settingsOpenAtom)).toBe(true);
-    expect(appStore.get(settingsSectionRequestAtom)).toBe("mcp");
+    expect(appStore.get(settingsSectionRequestAtom)).toBe("ai-model");
   });
 
   // The view half of the backend scenarios that quote what the view reads.

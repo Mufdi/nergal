@@ -91,7 +91,7 @@ export function TranslationNotice({ view }: { view: TranslationView }) {
   }
 
   function openSettings() {
-    requestSection("mcp");
+    requestSection("ai-model");
     setSettingsOpen(true);
   }
 

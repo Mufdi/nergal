@@ -4,7 +4,7 @@ import type { PanelButtonType } from "@/components/layout/topBarPanels";
 export const FEATURE_GROUPS = ["Basics", "Panels", "Shipping", "Agents"] as const;
 export type FeatureGroup = (typeof FEATURE_GROUPS)[number];
 
-export type SetupSection = "mcp" | "obsidian" | "clickup" | "linear";
+export type SetupSection = "mcp" | "agent-control" | "obsidian" | "clickup" | "linear";
 
 export type TryTarget =
   | { kind: "palette" | "leader" | "shell-pane" | "quake" | "scratchpad" }
@@ -53,10 +53,10 @@ export const FEATURE_ITEMS: FeatureItem[] = [
   panelItem({ id: "clickup", title: "ClickUp", purpose: "Work on ClickUp tasks from a session.", use: "Add your token in Settings, ClickUp, then open the panel.", shortcutId: "open-clickup" }, "clickup", "clickup"),
   panelItem({ id: "linear", title: "Linear", purpose: "Work on Linear issues from a session.", use: "Add your API key in Settings, Linear, then open the panel.", shortcutId: "open-linear" }, "linear", "linear"),
   panelItem({ id: "cross-session", title: "Cross-session", purpose: "Read the messages between your agents' sessions.", use: "In Settings, MCP, expose the session directory and turn on cross-session messaging. Then open the panel.", shortcutId: "open-crosssession" }, "crosssession", "mcp"),
-  panelItem({ id: "agent-activity", title: "Agent activity", purpose: "See the commands agents ran through agent control.", use: "Open the panel; the newest call is first.", shortcutId: "open-agent-activity" }, "agentactivity", "mcp"),
+  panelItem({ id: "agent-activity", title: "Agent activity", purpose: "See the commands agents ran through agent control.", use: "Open the panel; the newest call is first.", shortcutId: "open-agent-activity" }, "agentactivity", "agent-control"),
   { id: "ship", group: "Shipping", title: "Ship", purpose: "Commit, push and open a pull request in one step.", use: "Press the shortcut, or use the Ship button of the Git panel.", shortcutId: "ship-session", uses: ["ship-session"], try: { kind: "panel", panel: "git" } },
-  { id: "agent-control", group: "Agents", title: "Agent control", purpose: "Let agents change Nergal: sessions, layout and settings.", use: "Turn it on in Settings, MCP. Destructive calls ask you unless free mode is on.", uses: [], try: { kind: "settings", section: "mcp" } },
-  { id: "free-mode", group: "Agents", title: "Free mode", purpose: FREE_MODE_TEXT, use: "Turn it on in Settings, MCP, under agent control.", uses: [], try: { kind: "settings", section: "mcp" } },
+  { id: "agent-control", group: "Agents", title: "Agent control", purpose: "Let agents change Nergal: sessions, layout and settings.", use: "Turn it on in Settings, Agent control. Destructive calls ask you unless free mode is on.", uses: [], try: { kind: "settings", section: "agent-control" } },
+  { id: "free-mode", group: "Agents", title: "Free mode", purpose: FREE_MODE_TEXT, use: "Turn it on in Settings, Agent control.", uses: [], try: { kind: "settings", section: "agent-control" } },
 ];
 
 export interface Binding {

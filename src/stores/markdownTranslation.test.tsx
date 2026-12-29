@@ -141,7 +141,7 @@ describe("errors", () => {
     await world.click(openSettings(world), "Open Settings");
 
     expect(appStore.get(settingsOpenAtom)).toBe(true);
-    expect(appStore.get(settingsSectionRequestAtom)).toBe("mcp");
+    expect(appStore.get(settingsSectionRequestAtom)).toBe("ai-model");
   });
 
   it("A disabled project sends nothing", async () => {

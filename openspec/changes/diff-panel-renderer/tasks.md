@@ -60,7 +60,7 @@
 
 - [x] 9.1 Test (Red): "Header proportion"
 - [x] 9.2 Add the separator, gutter, change bar, header, active state in `--primary` and empty-cell pattern.
-- [ ] 9.3 Screenshot check: unified and split, dark and light, against plan.md "Colour values".
+- [x] 9.3 Screenshot check: unified and split, dark and light, against plan.md "Colour values".
 
 ## 10. Look: word marks
 

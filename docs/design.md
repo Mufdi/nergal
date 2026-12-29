@@ -122,6 +122,19 @@ Each slot has a `text-*` (names), `bg-*` dot (liveness) and `border-*/30 bg-*/15
 (received messages) class, written as literal strings so Tailwind keeps them. These hues
 identify a session, they do not encode state; the status colors above keep their meaning.
 
+**Diff palette** (`--diff-*` in `globals.css`): the diff panel, the PR viewer and the guide
+read these variables, never Tailwind greens and reds, so every theme can tune them.
+
+| Variables | Use |
+|-----------|-----|
+| `--diff-add`, `--diff-del` | Base of an added and a removed line |
+| `--diff-{add,del}-row`, `-gutter`, `-word` | The base mixed with transparent: row fill, line-number column, changed words |
+| `--diff-syntax-*` | One color per code token (`keyword`, `string`, `number`, `comment`, `type`, `function`, `property`, `tag`, `operator`, `meta`) |
+
+Code text and line numbers must keep 4.5:1 over every fill in every theme.
+`src/styles/diffContrast.test.ts` measures it; a theme that fails overrides the one variable
+that is short, as `v9-dracula`, `v10-monokai` and `v11-tokyo-night` do.
+
 **Rule**: Don't introduce a new encoded color without adding it here. If the
 state is just "user's choice" or "current focus", use `--primary` instead.
 

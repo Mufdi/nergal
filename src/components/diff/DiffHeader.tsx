@@ -9,8 +9,9 @@ import type { ViewedState } from "@/stores/viewedFiles";
 
 // A folder only fills what the names leave, so it gives way first. It keeps room for an ellipsis, or
 // one letter of it would read as part of the name.
-function PathParts({ path, nameClass = "" }: { path: string; nameClass?: string }) {
+function PathParts({ path, yields = false }: { path: string; yields?: boolean }) {
   const cut = path.lastIndexOf("/") + 1;
+  const name = path.slice(cut);
   return (
     <>
       {cut > 0 && (
@@ -22,8 +23,12 @@ function PathParts({ path, nameClass = "" }: { path: string; nameClass?: string 
           {withHiddenMarks(path.slice(0, cut))}
         </span>
       )}
-      <span data-diff-name className={`min-w-0 truncate ${nameClass}`}>
-        {withHiddenMarks(path.slice(cut))}
+      <span
+        data-diff-name
+        className={`min-w-0 truncate ${yields ? "shrink-[100]" : ""}`}
+        style={yields ? { minWidth: `${Math.min(name.length, 6)}ch` } : undefined}
+      >
+        {withHiddenMarks(name)}
       </span>
     </>
   );
@@ -34,7 +39,7 @@ export function DiffPath({ path, renamedFrom }: { path: string; renamedFrom?: st
     <span className="flex min-w-0">
       {renamedFrom && (
         <>
-          <PathParts path={renamedFrom} nameClass="shrink-[100]" />
+          <PathParts path={renamedFrom} yields />
           <span className="shrink-0 whitespace-pre"> → </span>
         </>
       )}

@@ -312,7 +312,7 @@ A first read SHALL show `Loading diff...`. A failed read SHALL show its error. A
 
 ### Requirement: Rows show the structure of the diff
 
-Each chunk SHALL start with one separator row. It SHALL show the enclosing function, or `Start of file` at line 1, or else `Line N`, plus the count of unchanged lines before the chunk. The header SHALL show the folder dimmed, the added and removed counts and a bar of 5 segments. Each side with a change SHALL hold at least 1 segment. When the header lacks room, the folders SHALL be cut before the file name, and in a rename the old name before the new one; a file name SHALL be cut only when it does not fit by itself.
+Each chunk SHALL start with one separator row. It SHALL show the enclosing function, or `Start of file` at line 1, or else `Line N`, plus the count of unchanged lines before the chunk. The header SHALL show the folder dimmed, the added and removed counts and a bar of 5 segments. Each side with a change SHALL hold at least 1 segment. When the header lacks room, the folders SHALL be cut before the file name, and in a rename the old name before the new one; a file name SHALL be cut only when it does not fit by itself. The old name SHALL always keep room for its first letters and an ellipsis.
 
 #### Scenario: Separator content
 
@@ -327,6 +327,12 @@ Each chunk SHALL start with one separator row. It SHALL show the enclosing funct
 - **WHEN** the header has less room than the two paths
 - **THEN** the folders `src/old/` and `src/lib/` are cut first, then `before.ts`, then `new.ts`
 - **AND** its text reads `src/old/before.ts → src/lib/new.ts`
+
+#### Scenario: The old name never disappears
+
+- **GIVEN** a header for a rename of `src/proposal.md` to `src/a-much-longer-name.md`
+- **WHEN** the new name alone fills the header
+- **THEN** the old name still shows at least 6 characters of width, with an ellipsis
 
 #### Scenario: Header proportion
 

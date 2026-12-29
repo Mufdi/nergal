@@ -180,4 +180,18 @@ describe("the path in a header", () => {
     expect([...newName.classList]).toContain("truncate");
     expect([...newName.classList]).not.toContain("shrink-0");
   });
+
+  it("keeps the start of the old name when there is no room", () => {
+    const { container } = render(<DiffPath path="src/a-much-longer-name.md" renamedFrom="src/proposal.md" />);
+    const [oldName, newName] = [...container.querySelectorAll<HTMLElement>("[data-diff-name]")];
+
+    expect(oldName.style.minWidth).toBe("6ch");
+    expect(newName.style.minWidth).toBe("");
+  });
+
+  it("asks no more room than a short old name has", () => {
+    const { container } = render(<DiffPath path="b.ts" renamedFrom="a.c" />);
+
+    expect(container.querySelector<HTMLElement>("[data-diff-name]")!.style.minWidth).toBe("3ch");
+  });
 });

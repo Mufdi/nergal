@@ -81,6 +81,8 @@
 - [x] 12.5 Take an end outside the list from the rows on screen; reset `scrollLeft` on another source; let folders and the old name give way in both headers.
 - [x] 12.6 Test (Red), from the deb12 walk: "A drag that leaves the diff keeps its end on the rows that show"
 - [x] 12.7 While a drag that began in the list is outside it, move the selection's end to the edge row on screen, again on each scroll; stop at mouseup.
+- [x] 12.8 Test (Red), from the deb14 walk: "The old name never disappears"
+- [x] 12.9 Give the old name of a rename a minimum width of 6 characters, or its whole length when shorter.
 
 ## 13. Verification
 

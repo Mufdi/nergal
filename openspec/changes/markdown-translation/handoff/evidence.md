@@ -44,3 +44,5 @@ The locked test files of this change and of `shift-select-quote` keep their reco
 - `TranslateEnv` gained `refresh`, a no-op by default. The app env loads config, project and key there in `spawn_blocking`, and a cancel wins over that load.
 - The annotation list sends a cancelable `nergal:show-annotation`; a plan that shows a translation takes it, returns to the original and then scrolls.
 - Unchanged: in API key mode `run_backend` still reads the keyring on an async thread, as summaries do.
+
+Lock update: `summaryTranslation.test.tsx` 1986b254 to 15dca92f. Commit 53a81d4d added the test "Change language opens the settings at the field"; no assertion changed.

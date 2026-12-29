@@ -5,7 +5,7 @@ e841f85365a4c4ac0d70b92981ddf0db56b278ee  src/stores/markdownTranslation.test.ts
 460a0fc0fb0d4e0a6cff0e407e9c0e172f084961  src/components/translationViews.test.tsx
 ac0a4667b05652fc5a0cd69dd9d845d7ec5e5c99  src/components/plan/translationAnnotations.test.tsx
 6ef598fb6a72c9c3c09132876767271fb1725a80  src/components/spec/SpecPanel.translation.test.tsx
-1986b254069ef51f95410554c9978b1bf7c8a571  src/components/settings/summaryTranslation.test.tsx
+15dca92f5ba6acdb339f2b8a50d7afcacd41cbdb  src/components/settings/summaryTranslation.test.tsx
 313b1f9d2811726424535f4834df3f314700c7d2  src-tauri/src/mcp/summary/translate_tests.rs
 88dac52dff0672ac9d9ac790290f6c7030788a22  src-tauri/src/mcp/summary/translate_review_tests.rs
 fbd1c48683e33a5920a76fad2fd9b1b03c549faa  src/lib/markdown/translationReview.test.tsx

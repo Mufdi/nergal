@@ -943,3 +943,7 @@ mod review_fixes_sec6_tests;
 #[cfg(test)]
 #[path = "archived_tests.rs"]
 mod archived_tests;
+
+#[cfg(test)]
+#[path = "pr_guide_setting_tests.rs"]
+mod pr_guide_setting_tests;

@@ -100,6 +100,7 @@ pub static SETTABLE: &[SettableKey] = &[
     key("panel_focus_pulse", Bool, false, Plain),
     key("panel_glow", Bool, false, Plain),
     key("toast_accent_border", Bool, false, Plain),
+    key("pr_guide_auto", Bool, true, Plain),
     key("notice_corner", Enum(CORNERS), false, Plain),
     key("notice_corner_browser", Enum(CORNERS), false, Plain),
     key("default_agent", StringOrNull, false, Plain),

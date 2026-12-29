@@ -178,6 +178,10 @@ pub struct Config {
     /// When true, toasts carry the accent border of the active panel.
     #[serde(default = "default_true")]
     pub toast_accent_border: bool,
+    /// Only gates the automatic start of the PR review guide: consent to send code stays with
+    /// the checks of `summary`. Frontend-owned.
+    #[serde(default = "default_true")]
+    pub pr_guide_auto: bool,
     /// Path where scratchpad notes (`.md` files) live. Defaults to
     /// `~/.config/nergal/scratchpad/`. Can be changed at runtime via
     /// `scratchpad_set_path`; the new value is persisted here.
@@ -595,6 +599,7 @@ impl Default for Config {
             panel_focus_pulse: false,
             panel_glow: false,
             toast_accent_border: true,
+            pr_guide_auto: true,
             scratchpad_path: None,
             default_agent: None,
             agent_overrides: HashMap::new(),
@@ -1083,3 +1088,7 @@ mod writers_tests;
 #[cfg(test)]
 #[path = "config_text_size_tests.rs"]
 mod config_text_size_tests;
+
+#[cfg(test)]
+#[path = "config_pr_guide_tests.rs"]
+mod pr_guide_setting_tests;

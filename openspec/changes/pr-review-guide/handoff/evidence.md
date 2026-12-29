@@ -152,3 +152,16 @@ A real `gh` and a real model: the usefulness of the guide, `gh pr view --json ti
 ### Not verified
 
 Only a webview can show: the sticky bar and the scroll margin, the cut at 240 px with `Show more`, the smooth scroll when a guide arrives, the fit in a narrow panel, focus rings, light and dark, and the time that a description just under the render budget takes.
+
+## Revision 2: the Rust side (tasks 9.1 and 9.3)
+
+| Command | Result |
+|---|---|
+| `GIT_CONFIG_GLOBAL=/dev/null cargo test` | 5528 passed, 0 failed, 8 ignored |
+| `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` | clean |
+| `git hash-object` of every file in `.red-tests` | all match |
+
+- `get_pr_description` (`src-tauri/src/commands/pr_guide.rs`) reads only `body`, on a blocking thread, under one 60 second deadline. The guide and the description share the read of `gh pr view` and the deadline helper.
+- `pr_guide_auto` (`src-tauri/src/config.rs`) is owned by the frontend, so it is not in `BACKEND_OWNED_CONFIG_KEYS`. A payload of `save_config` without it keeps the value on disk: `the_guide_setting_is_saved_and_survives_a_payload_without_it` in `config_misc.rs`. A payload that names an old value would still win, as for each frontend-owned key; the Settings panel sends only the changed keys.
+- The agent key is destructive when turned on (`src-tauri/src/ctl/commands/settable.rs`). Free mode skips the dialog, as for each key of that class.
+- Not verified: a real `gh`, and the macOS and Windows checks of CI. Off unix `GhBin` ignores its deadline, as it does for the guide.

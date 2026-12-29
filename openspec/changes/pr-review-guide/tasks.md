@@ -63,9 +63,9 @@
 
 ## 9. Revision 2: the backend
 
-- [ ] 9.1 Test (Red), Rust: the description read (deadline, cut, empty body, no text in the log), an old config file without the field reads as on, "An agent asks before it turns the setting on"
+- [x] 9.1 Test (Red), Rust: the description read (deadline, cut, empty body, no text in the log), an old config file without the field reads as on, "An agent asks before it turns the setting on"
 - [ ] 9.2 The locked helpers: the setting off in `prGuideWorld.tsx`, a fake `get_pr_description` in `prGuideTauri.ts`, "The setting is off" in place of "Opening the guide costs nothing"; ruling and new hashes in `.red-tests`
-- [ ] 9.3 `get_pr_description`, the config field and its agent key
+- [x] 9.3 `get_pr_description`, the config field and its agent key
 
 ## 10. Revision 2: sections
 

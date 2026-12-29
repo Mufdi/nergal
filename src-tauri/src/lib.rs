@@ -629,6 +629,7 @@ pub fn run() {
             commands::get_pr_diff,
             commands::generate_pr_guide,
             commands::cancel_pr_guide,
+            commands::get_pr_description,
             commands::get_pr_checks,
             commands::gh_pr_merge,
             commands::merge_session,

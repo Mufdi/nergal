@@ -207,6 +207,16 @@ mod config_merge_tests {
     }
 
     #[test]
+    fn the_guide_setting_is_saved_and_survives_a_payload_without_it() {
+        let off = serde_json::json!({ "pr_guide_auto": false });
+        let saved = merge_config_over(Config::default(), &off).unwrap();
+        assert!(!saved.pr_guide_auto);
+
+        let other = serde_json::json!({ "panel_glow": true });
+        assert!(!merge_config_over(saved, &other).unwrap().pr_guide_auto);
+    }
+
+    #[test]
     fn non_object_payload_is_rejected() {
         assert!(merge_config_over(Config::default(), &serde_json::json!("nope")).is_err());
     }

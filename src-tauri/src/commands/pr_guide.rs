@@ -17,6 +17,7 @@ use crate::mcp::summary::isolated::{self, AppEnv, IsolatedEnv, IsolatedError, er
 use crate::worktree::GhBin;
 
 const READ_LIMIT: Duration = Duration::from_secs(60);
+const SHOWN_DESCRIPTION_MAX_BYTES: usize = 65_536;
 const DIFF_MAX_BYTES: usize = 1024 * 1024;
 const GITHUB_MESSAGE_MAX_CHARS: usize = 200;
 
@@ -58,6 +59,12 @@ pub struct PrGuide {
     not_read: Vec<usize>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     description_cut: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PrDescription {
+    body: String,
+    cut: bool,
 }
 
 pub type PrGuideError = IsolatedError;
@@ -113,11 +120,17 @@ fn gh_output(
     Ok(output)
 }
 
+fn unreadable() -> IsolatedError {
+    github("GitHub sent an answer that Nergal cannot read.")
+}
+
+fn view_json(gh: &GhBin, repo: &Path, number: &str, fields: &str) -> Result<Value, IsolatedError> {
+    let output = gh_output(gh, repo, &["pr", "view", number, "--json", fields])?;
+    serde_json::from_str(&output.stdout).map_err(|_| unreadable())
+}
+
 fn view(gh: &GhBin, repo: &Path, number: &str) -> Result<PullRequest, IsolatedError> {
-    let args = ["pr", "view", number, "--json", "title,body,headRefOid"];
-    let output = gh_output(gh, repo, &args)?;
-    let unreadable = || github("GitHub sent an answer that Nergal cannot read.");
-    let json: Value = serde_json::from_str(&output.stdout).map_err(|_| unreadable())?;
+    let json = view_json(gh, repo, number, "title,body,headRefOid")?;
     let text = |field: &str| json[field].as_str().unwrap_or_default().to_string();
     let head = text("headRefOid");
     if head.is_empty() {
@@ -149,6 +162,22 @@ fn read_pull_request(gh: &GhBin, repo: &Path, number: u32) -> Result<PullRequest
         }
     }
     Err(error("moved"))
+}
+
+fn read_description(gh: &GhBin, repo: &Path, number: u32) -> Result<PrDescription, IsolatedError> {
+    let json = view_json(gh, repo, &number.to_string(), "body")?;
+    let body = json["body"].as_str().unwrap_or_default();
+    let shown = prefix(body, SHOWN_DESCRIPTION_MAX_BYTES);
+    Ok(PrDescription {
+        cut: shown.len() < body.len(),
+        body: shown.to_string(),
+    })
+}
+
+fn with_read_limit(gh: &GhBin) -> GhBin {
+    let deadline = Instant::now() + READ_LIMIT;
+    gh.clone()
+        .with_deadline(gh.deadline.map_or(deadline, |own| own.min(deadline)))
 }
 
 struct Chunk {
@@ -459,10 +488,7 @@ async fn generate_registered(
     let project = || Ok(repo.clone());
     isolated::check(env, guard, &project).await?;
 
-    let deadline = Instant::now() + READ_LIMIT;
-    let gh = gh
-        .clone()
-        .with_deadline(gh.deadline.map_or(deadline, |own| own.min(deadline)));
+    let gh = with_read_limit(gh);
     let read_in = repo.clone();
     let read = blocking(move || Ok(read_pull_request(&gh, &read_in, pr_number)))
         .await
@@ -524,6 +550,32 @@ pub async fn cancel_pr_guide(request_id: String) {
     isolated::cancel(&request_id);
 }
 
+pub async fn get_pr_description_with(
+    db: &SharedDb,
+    gh: &GhBin,
+    workspace_id: &str,
+    pr_number: u32,
+) -> Result<PrDescription, PrGuideError> {
+    let database = db.clone();
+    let workspace = workspace_id.to_string();
+    let gh = with_read_limit(gh);
+    blocking(move || {
+        let repo = workspace_repo(&database, &workspace)?;
+        Ok(read_description(&gh, &repo, pr_number))
+    })
+    .await
+    .map_err(|e| failed(&e))?
+}
+
+#[tauri::command]
+pub async fn get_pr_description(
+    db: State<'_, SharedDb>,
+    workspace_id: String,
+    pr_number: u32,
+) -> Result<PrDescription, PrGuideError> {
+    get_pr_description_with(db.inner(), &GhBin::default(), &workspace_id, pr_number).await
+}
+
 #[cfg(all(test, unix))]
 #[allow(clippy::type_complexity)]
 #[path = "pr_guide_tests.rs"]
@@ -532,3 +584,7 @@ mod pr_guide_tests;
 #[cfg(test)]
 #[path = "pr_guide_description_tests.rs"]
 mod pr_guide_description_tests;
+
+#[cfg(all(test, unix))]
+#[path = "pr_guide_read_tests.rs"]
+mod pr_guide_read_tests;

@@ -334,6 +334,10 @@ pub const TAURI_COMMANDS: &[(&str, Coverage)] = &[
         "cancel_pr_guide",
         Coverage::NotAgentFacing("the user's click spends their quota"),
     ),
+    (
+        "get_pr_description",
+        Coverage::NotAgentFacing("the PR viewer reads it; an agent reads a description with gh"),
+    ),
     ("get_pr_checks", Coverage::Covered("pr.checks")),
     ("gh_pr_merge", Coverage::Covered("pr.merge")),
     ("merge_session", Coverage::Covered("git.merge")),

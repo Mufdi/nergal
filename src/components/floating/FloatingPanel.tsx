@@ -89,7 +89,9 @@ export function FloatingPanel({
       setMounted(true);
       const id = requestAnimationFrame(() => {
         setVisible(true);
-        if (autoFocus) cardRef.current?.focus({ preventScroll: true });
+        // A slow first frame runs after the content took the focus for its own keys.
+        const card = cardRef.current;
+        if (autoFocus && !card?.contains(document.activeElement)) card?.focus({ preventScroll: true });
       });
       return () => cancelAnimationFrame(id);
     }

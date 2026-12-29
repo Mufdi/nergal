@@ -71,6 +71,25 @@ export function LinearTaskDetail() {
 
   const c = useLinearIssueController({ issueId, setIssueId });
 
+  const controllerRef = useRef(c);
+  controllerRef.current = c;
+  // The focus can stay on the window frame or its header, outside the content that handles the arrows.
+  useEffect(() => {
+    if (issueId === null) return;
+    function onKey(e: KeyboardEvent) {
+      if (!e.code.startsWith("Arrow") || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      const card = target?.closest(`[data-floating-panel-id='${DETAIL_PANEL_ID}']`);
+      const content = controllerRef.current.contentRef.current;
+      if (!card || !content || content.contains(target)) return;
+      if (card.querySelector("[data-floating-popup]")) return;
+      content.focus({ preventScroll: true });
+      controllerRef.current.handleNavKeyDown(e);
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [issueId]);
+
   const detailIssue = c.issue;
   const convertToTab = useCallback(
     (id: string, fromModal: boolean) => {

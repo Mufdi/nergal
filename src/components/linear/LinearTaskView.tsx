@@ -262,6 +262,8 @@ export function useLinearIssueController({
   setIssueIdRef.current = setIssueId;
   const contentRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLDivElement | null>(null);
+  // Where the cursor was in the text, so leaving the properties does not lose the reading place.
+  const textKeyRef = useRef<string | null>(null);
 
   // Drill-in history: opening a sub-issue pushes onto the stack; ←/→ navigate.
   // Mirrors useClickUpTaskController's histNav pattern exactly.
@@ -272,6 +274,7 @@ export function useLinearIssueController({
   // Reset + grab focus when issue opens (clear the index cursor on drill-in)
   useEffect(() => {
     setNavKey(null);
+    textKeyRef.current = null;
     if (issueId === null || !autoFocus) return;
     const t = setTimeout(() => contentRef.current?.focus({ preventScroll: true }), 60);
     return () => clearTimeout(t);
@@ -292,12 +295,10 @@ export function useLinearIssueController({
     if (autoFocus || closedPicker) contentRef.current?.focus({ preventScroll: true });
   }, [statusPickerOpen, cyclePickerOpen, issueId, autoFocus]);
 
-  // Status and due are in the properties rail (always at top) — scroll the main
-  // content area to the top instead of scrollIntoView (which would scroll the
-  // rail's aside, not the main pane). Everything else gets smooth scrollIntoView.
   useEffect(() => {
     if (!navKey) return;
-    if (navKey === "status" || navKey === "due" || navKey === "cycle") {
+    const inTab = mainRef.current === contentRef.current;
+    if (inTab && (navKey === "status" || navKey === "due" || navKey === "cycle")) {
       mainRef.current?.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
@@ -445,6 +446,16 @@ export function useLinearIssueController({
       .filter(Boolean);
   }
 
+  // The floating detail shows its properties beside the text; the tab has one column.
+  function railKeys(): string[] {
+    const main = mainRef.current;
+    const content = contentRef.current;
+    if (!main || !content || main === content) return [];
+    return navKeysInOrder().filter(
+      (key) => !main.contains(content.querySelector(`[data-nav-key="${CSS.escape(key)}"]`)),
+    );
+  }
+
   function activateNav(key: string) {
     if (key === "copyid") {
       if (issue?.identifier) copyIssue(issue.identifier);
@@ -468,7 +479,7 @@ export function useLinearIssueController({
     }
   }
 
-  function handleNavKeyDown(e: ReactKeyboardEvent) {
+  function handleNavKeyDown(e: ReactKeyboardEvent | KeyboardEvent) {
     // While a rail dropdown (state/cycle) is open it owns ↑/↓/Enter/Esc via its
     // own window-capture handler; don't let the cursor steal those keys.
     if (statusPickerOpen || cyclePickerOpen) return;
@@ -483,19 +494,38 @@ export function useLinearIssueController({
       !(e.ctrlKey || e.altKey || e.metaKey || e.shiftKey);
     if (!leavesComment && (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT")) return;
     if (arrow) {
-      const keys = navKeysInOrder();
-      if (keys.length === 0) return;
+      const main = mainRef.current;
+      // With nothing to scroll, a separate column would leave the arrows with almost no visible effect.
+      const textFits = !!main && main.scrollHeight <= main.clientHeight + 1;
+      const rail = textFits ? [] : railKeys();
+      const inRail = !leavesComment && navKey !== null && rail.includes(navKey);
+      const keys = inRail ? rail : navKeysInOrder().filter((key) => !rail.includes(key));
+      const scroller = inRail ? null : mainRef.current;
+      if (keys.length === 0 && !scroller) return;
       e.preventDefault();
       e.stopPropagation();
       if (leavesComment) contentRef.current?.focus({ preventScroll: true });
       const current = leavesComment ? "comment" : navKey;
       const direction = e.code === "ArrowDown" ? "down" : "up";
-      const next = nextNavKey(keys, current, direction);
+      // Without a cursor beside a column of text, `ArrowUp` only reads back: the first action can be far below.
+      const next = direction === "up" && current === null && rail.length > 0 ? null : nextNavKey(keys, current, direction);
       const target =
-        next === current
+        next === null || next === current
           ? null
-          : contentRef.current?.querySelector<HTMLElement>(`[data-nav-key="${CSS.escape(next ?? "")}"]`) ?? null;
-      setNavKey(scrollTextFirst(mainRef.current, target, direction) ? current : next);
+          : contentRef.current?.querySelector<HTMLElement>(`[data-nav-key="${CSS.escape(next)}"]`) ?? null;
+      setNavKey(scrollTextFirst(scroller, target, direction) ? current : next);
+    } else if ((e.code === "ArrowRight" || e.code === "ArrowLeft") && !(e.ctrlKey || e.altKey || e.metaKey || e.shiftKey)) {
+      const rail = railKeys();
+      if (rail.length === 0) return;
+      const inRail = navKey !== null && rail.includes(navKey);
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === "ArrowRight" && !inRail) {
+        textKeyRef.current = navKey;
+        setNavKey(rail[0]);
+      } else if (e.code === "ArrowLeft" && inRail) {
+        setNavKey(textKeyRef.current);
+      }
     } else if ((e.code === "Enter" || e.code === "Space") && navKey) {
       e.preventDefault();
       e.stopPropagation();

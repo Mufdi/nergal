@@ -654,7 +654,10 @@ container (focused, `tabIndex={0}`) owns `onKeyDown` (↑/↓ walk `navKeysInOrd
 WebKitGTK doesn't focus buttons on click). The cursor is **state, not DOM
 focus** — buttons never steal focus during arrow-nav, so Enter doesn't
 double-fire. `LinearTaskView.tsx` mirrors this exactly (read-only: nav keys are
-`copyid`/`open`/`sub:`/`att:`/`rel:`, no status/due editing). To make a new
+`copyid`/`open`/`sub:`/`att:`/`rel:`, no status/due editing). In its floating
+detail the properties sit beside the text, so while the text scrolls `↑/↓` stay in
+the column of the cursor, starting in the text, and `→`/`←` enter and leave the
+properties; when the text fits, `↑/↓` walk everything. To make a new
 element reachable, give it a `data-nav-key` + `data-nav-selected` and a branch in
 `activateNav` — nothing else.
 

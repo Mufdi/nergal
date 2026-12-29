@@ -183,7 +183,43 @@ While a link or placeholder has the focus, the keys of its view SHALL act as wit
 
 ### Requirement: The arrows read the text of an issue
 
-In the detail and the tab of a Linear issue, and of an issue note of the vault, `ArrowDown` and `ArrowUp` SHALL move the cursor to the next action when it is in view. When the next action is below the visible text, or none is left, `ArrowDown` SHALL scroll the text by 48 px and the cursor SHALL stay. `ArrowUp` SHALL do the same upwards, and SHALL reach the start of the text before the cursor leaves it.
+In the detail and the tab of a Linear issue, and of an issue note of the vault, `ArrowDown` and `ArrowUp` SHALL move the cursor to the next action when it is in view. When the next action is below the visible text, or none is left, `ArrowDown` SHALL scroll the text by 48 px and the cursor SHALL stay. `ArrowUp` SHALL do the same upwards, and SHALL reach the start of the text before the cursor leaves it. In the floating detail of a Linear issue, whose properties are beside the text, and while that text is longer than its view, `ArrowDown` and `ArrowUp` SHALL start in the text and stay in the column of the cursor. When the text fits, they SHALL walk every action, properties first. These keys SHALL work wherever the focus is inside the floating detail. There `ArrowRight` SHALL move the cursor to the first property, and `ArrowLeft` SHALL bring it back to its place in the text, without a scroll of the text. With `Ctrl`, `Alt`, `Shift` or `Meta`, and in a text field, these two keys SHALL keep their other use.
+
+#### Scenario: The first Down reads the text of a floating issue
+
+- **GIVEN** the floating detail of a Linear issue, just opened, with a text 1,000 px longer than its view
+- **WHEN** the user presses `ArrowDown` and `ArrowDown`
+- **THEN** the text scrolls 48 px each time, to 96 px, and no property gets the cursor
+- **WHEN** the user presses `ArrowUp` 3 times
+- **THEN** the text is at 0 px and no action has the cursor
+
+#### Scenario: Right and Left move between the text and the properties
+
+- **GIVEN** the same detail with the text at 48 px
+- **WHEN** the user presses `ArrowRight`
+- **THEN** the cursor is on the state and the text is still at 48 px
+- **WHEN** the user presses `ArrowDown`, and then `ArrowLeft` and `ArrowDown`
+- **THEN** the cursor moves to the next property, then leaves the properties, and the text is at 96 px
+
+#### Scenario: The arrows work from the frame of the window and from its header
+
+- **GIVEN** the same detail with the text at 0 px and the focus on the window itself, not on its content
+- **WHEN** the user presses `ArrowDown`
+- **THEN** the text is at 48 px
+- **WHEN** a button of the header has the focus and the user presses `ArrowDown`
+- **THEN** the text is at 96 px and the content has the focus
+
+#### Scenario: The arrows work when a slow first frame leaves the focus on the window frame
+
+- **GIVEN** a floating detail whose first frame takes 90 ms
+- **WHEN** the user presses `ArrowDown`
+- **THEN** the text is at 48 px
+
+#### Scenario: The arrows walk every action when the text fits in the window
+
+- **GIVEN** the floating detail of an issue whose text fits in its view, just opened
+- **WHEN** the user presses `ArrowDown` and `ArrowDown`
+- **THEN** the cursor is on the state, and then on the cycle
 
 #### Scenario: Down scrolls the text before the comment field
 

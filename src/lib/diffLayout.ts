@@ -9,6 +9,8 @@ const TAB_STOP = 4;
 // East Asian wide and fullwidth ranges plus emoji take two cells of a monospace grid.
 const WIDE =
   /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u;
+const FIRST_WIDE = "\u1100";
+const PLAIN = /^[\x20-\x7e]*$/;
 
 export type DiffRowData =
   | { kind: "separator" }
@@ -296,10 +298,12 @@ export function refreshedTop(previous: HeightTable, next: HeightTable, top: numb
 }
 
 export function columnsOf(text: string): number {
+  // Every line of a diff is measured before the first paint, and WIDE is slow on each character.
+  if (PLAIN.test(text)) return text.length;
   let columns = 0;
   for (const char of text) {
     if (char === "\t") columns += TAB_STOP - (columns % TAB_STOP);
-    else columns += WIDE.test(char) ? 2 : 1;
+    else columns += char >= FIRST_WIDE && WIDE.test(char) ? 2 : 1;
   }
   return columns;
 }

@@ -101,6 +101,19 @@ fn the_diff_reads_a_path_with_brackets_as_written() {
 }
 
 #[test]
+fn a_file_named_like_an_option_never_writes_another_file() {
+    let repo = repo_with_session(None);
+    let victim = repo.path.join("victim.txt");
+    std::fs::write(&victim, "keep me\n").unwrap();
+    std::fs::write(repo.path.join("--output=victim.txt"), "x\n").unwrap();
+
+    let diff = file_diff_core(&repo.db, "S1", "--output=victim.txt").unwrap();
+
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me\n");
+    assert!(diff.diff_text.contains("+x"));
+}
+
+#[test]
 fn stage_and_unstage_follow_the_selector() {
     let repo = repo_with_session(None);
     std::fs::write(repo.path.join("a.txt"), "changed\n").unwrap();

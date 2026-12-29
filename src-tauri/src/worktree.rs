@@ -1268,7 +1268,7 @@ pub fn session_file_diff(cwd: &Path, file_path: &str) -> Result<SessionFileDiff>
 
     let output = git()
         .args(FIXED_DIFF_PREFIXES)
-        .args(["diff", "--no-index", "/dev/null", &rel_path])
+        .args(["diff", "--no-index", "--", "/dev/null", &rel_path])
         .current_dir(cwd)
         .output()
         .context("failed to execute git diff --no-index")?;

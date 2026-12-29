@@ -64,30 +64,30 @@
 ## 9. Revision 2: the backend
 
 - [x] 9.1 Test (Red), Rust: the description read (deadline, cut, empty body, no text in the log), an old config file without the field reads as on, "An agent asks before it turns the setting on"
-- [ ] 9.2 The locked helpers: the setting off in `prGuideWorld.tsx`, a fake `get_pr_description` in `prGuideTauri.ts`, "The setting is off" in place of "Opening the guide costs nothing"; ruling and new hashes in `.red-tests`
+- [x] 9.2 The locked helpers: the setting off in `prGuideWorld.tsx`, a fake `get_pr_description` in `prGuideTauri.ts`, "The setting is off" in place of "Opening the guide costs nothing"; ruling and new hashes in `.red-tests`
 - [x] 9.3 `get_pr_description`, the config field and its agent key
 
 ## 10. Revision 2: sections
 
-- [ ] 10.1 Test (Red): "Lock files leave the section of the model", "Names that only look generated stay", "A pull request with only lock files"
+- [x] 10.1 Test (Red): "Lock files leave the section of the model", "Names that only look generated stay", "A pull request with only lock files"
 - [x] 10.2 `generatedFiles.ts` and the section
-- [ ] 10.3 Test (Red): "The bar walks the sections", "V marks the open section", "Marks follow the same code into a new guide", "Files without text do not stop the walk"
+- [x] 10.3 Test (Red): "The bar walks the sections", "V marks the open section", "Marks follow the same code into a new guide", "Files without text do not stop the walk"
 - [x] 10.4 The bar, the marks, `V` and the hint
-- [ ] 10.5 Test (Red): "Copy diff of an earlier guide"
+- [x] 10.5 Test (Red): "Copy diff of an earlier guide"
 - [x] 10.6 `Copy diff` per section
 
 ## 11. Revision 2: no wait
 
-- [ ] 11.1 Test (Red): "The changes show while the guide is written", "The place stays when the guide arrives", "The diff fails while the guide is written", "The place is found by its lines", "A refresh keeps the place", "An update opens at the first chunk"
+- [x] 11.1 Test (Red): "The changes show while the guide is written", "The place stays when the guide arrives", "The diff fails while the guide is written", "The place is found by its lines", "A refresh keeps the place", "An update opens at the first chunk"
 - [x] 11.2 `All changes` and the hand over
-- [ ] 11.3 Test (Red): "The description shows on top", "A description is untrusted", "The description cannot load", "A hostile description stays in its place", "A cut description says so"
+- [x] 11.3 Test (Red): "The description shows on top", "A description is untrusted", "The description cannot load", "A hostile description stays in its place", "A cut description says so"
 - [x] 11.4 The description
 
 ## 12. Revision 2: the guide writes itself
 
-- [ ] 12.1 Test (Red): "Opening the guide starts one run", "Only the user's switch starts a run", "The setting is off", "A cancel or an error does not start again", "The automatic run passes the same checks"
+- [x] 12.1 Test (Red): "Opening the guide starts one run", "Only the user's switch starts a run", "The setting is off", "A cancel or an error does not start again", "The automatic run passes the same checks"
 - [x] 12.2 The trigger, the setting and the help text
-- [ ] 12.3 Test (Red): "One press translates the text of the guide", "A new guide shows its original text", "The shortcut counts once in the full view", "An open code fence hides nothing", "An update without a new description changes nothing"
+- [x] 12.3 Test (Red): "One press translates the text of the guide", "A new guide shows its original text", "The shortcut counts once in the full view", "An open code fence hides nothing", "An update without a new description changes nothing"
 - [x] 12.4 The translate button and its notice
 
 ## 13. Verification
@@ -98,5 +98,5 @@
 - [ ] 13.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
 - [x] 13.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
 - [x] 13.6 Manual: cancel a run. The `claude` process is gone from the process list
-- [ ] 13.7 Revision 2: tsc, vitest, build and the Rust gates again
+- [x] 13.7 Revision 2: tsc, vitest, build and the Rust gates again
 - [ ] 13.8 Revision 2, sandbox with a simulated model: the guide writes itself, the changes show meanwhile, the bar stays in view, a long description, dark and light, a narrow panel and the full view

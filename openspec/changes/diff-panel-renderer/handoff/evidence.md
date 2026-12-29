@@ -223,3 +223,20 @@ A drag from the list to the status bar left the rows without highlight and highl
 - Red: the new drag test in `diffWalk.test.tsx` failed (`expected undefined to be 'line 39'`); 9 passed.
 - Green: `tsc` exit 0; `npx vitest run --maxWorkers=3 diff Diff git plan zen lib` 1997 passed, 1 failed ("a renamed file of the Files list names its old path", work in progress of another change).
 - WebKitGTK 4.0 page in the windowless sandbox, real `DiffRows` between a header and a footer: drag down to the footer and up to the header (rows highlighted through the autoscroll, footer and header clean), drag out and back, split, Shift+click, Ctrl+A (still the whole page, copy gives the whole file), triple click on the last row of a block (unchanged).
+
+## 13.4 Performance (2026-12-29)
+
+The real `DiffView` in a production build of the page, in a WebKitGTK 2.50.4 window of 720x800 inside the windowless sandbox (software rendering), with colours and word marks. It is not the packaged app: its backend and its other panels are not part of the measure. 3 runs per case, load 1.6 to 3.7. Median (worst), in ms.
+
+| Lines | Chunks | Mode | First paint | `j` | `Space` | Worst scroll frame |
+|---|---|---|---|---|---|---|
+| 5,000 | many | unified | 94 (98) | 58 (58) | 32 (41) | 30 |
+| 5,000 | many | split | 122 (125) | 72 (73) | 48 (51) | 38 |
+| 5,000 | one | unified | 89 (97) | 33 (33) | 64 (64) | 31 |
+| 5,000 | one | split | 91 (98) | 33 (33) | 47 (49) | 18 |
+| 20,000 | many | unified | 118 (125) | 54 (56) | 40 (45) | 25 |
+| 20,000 | many | split | 147 (153) | 51 (61) | 48 (49) | 37 |
+| 20,000 | one | unified | 107 (114) | 33 (34) | 64 (64) | 37 |
+| 20,000 | one | split | 121 (131) | 33 (34) | 49 (63) | 33 |
+
+No blank frame in 150 scroll steps per run, checked at three heights. The first run, before `columnsOf` had its fast path, gave 274 ms for 20,000 lines in split with many chunks at load 4.4 to 4.9.

@@ -576,6 +576,14 @@ Enter/Space activate it. A button that disables itself on click (e.g. a
 reset-to-default) must refocus the panel root so the zone keeps its shortcuts.
 Canonical: `ClickUpPanel.tsx` + `LinearPanel.tsx`.
 
+**Vertical ladder of the Linear and ClickUp panels.** From top to bottom: team or
+space select → project select (Linear project view only) → search field → list.
+`↓` steps down one rung and `↑` steps up one; `↑` on the first row goes to the
+search field and `↓` in the field puts the cursor on the first row. `Ctrl+F`
+jumps to the field. In it, `Enter` opens the first row that is not a group header
+and `Escape` clears the text, then returns to the list. The field is
+`TrackerSearchField.tsx`; its keys compare `e.key`.
+
 **Focus must stay visible during this nav.** The buttons are advanced by
 programmatic `.focus()`, and WebKitGTK draws the native focus outline as a
 **rectangle that ignores `border-radius`** — illegible on a 24px rounded icon

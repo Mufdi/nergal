@@ -32,6 +32,8 @@ import { focusIfPanelZone } from "@/lib/panelFocus";
 import { ROW_ACTIONS_CLASS } from "@/lib/panelRowClasses";
 import { linearHints } from "@/lib/linearHints";
 import { PanelHintFooter } from "@/components/ui/PanelHintFooter";
+import { TrackerSearchField } from "@/components/tracker/TrackerSearchField";
+import { matchesSearch } from "@/lib/trackerSearch";
 import {
   Tooltip,
   TooltipContent,
@@ -328,6 +330,12 @@ export function LinearPanel() {
   const copyIssue = useSetAtom(copyLinearIssueAction);
   const zenOpen = useAtomValue(zenModeAtom).open;
   const rootRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  // The window keydown listeners outlive renders.
+  const searchingRef = useRef(searching);
+  searchingRef.current = searching;
+  const searchRef = useRef<HTMLInputElement>(null);
   const [collapsed, setCollapsed] = useAtom(linearCollapsedGroupsAtom);
   const [peeked, setPeeked] = useState<ReadonlyMap<string, StateLike>>(new Map());
   // Per-issue sub-issue expansion. Default collapsed (absent = closed).
@@ -444,6 +452,9 @@ export function LinearPanel() {
           projectFilter,
         })
       : [];
+    const matchedVaultRows = searching
+      ? vaultRows.filter((r) => matchesSearch(query, r.id, r.title))
+      : vaultRows;
     const stateOptions = stateFilterOptions([...viewerFiltered, ...vaultRows]);
 
     // Apply label filter: keep issues that have at least one selected label.
@@ -461,6 +472,10 @@ export function LinearPanel() {
 
     const effectiveGroupBy: LinearGroupBy =
       projectFilter !== null && groupBy === "project" ? "state" : groupBy;
+
+    const searched = searching
+      ? projectFiltered.filter((i) => matchesSearch(query, i.identifier ?? i.id, i.title))
+      : projectFiltered;
 
     // A visible parent shows all its sub-issues regardless of the assignee,
     // label, project and state-fold filters (§9 canon): expanding the parent
@@ -482,8 +497,8 @@ export function LinearPanel() {
     for (const arr of childMap.values()) arr.sort(groupCompare);
 
     // Top-level rows: visible issues whose parent is not also visible.
-    const visibleIds = new Set(projectFiltered.map((i) => i.id));
-    const topLevel = projectFiltered
+    const visibleIds = new Set(searched.map((i) => i.id));
+    const topLevel = searched
       .filter((i) => !i.parentId || !visibleIds.has(i.parentId))
       .sort(groupCompare);
 
@@ -498,13 +513,13 @@ export function LinearPanel() {
     const allLabels = [...labelsMap.values()].sort((a, b) => a.name.localeCompare(b.name));
 
     return {
-      groups: groupIssues([...topLevel, ...vaultRows], effectiveGroupBy),
-      visibleCount: topLevel.length + vaultRows.length,
+      groups: groupIssues([...topLevel, ...matchedVaultRows], effectiveGroupBy),
+      visibleCount: topLevel.length + matchedVaultRows.length,
       childMap,
       allLabels,
       stateOptions,
     };
-  }, [issues, teamFilter, assignedToMe, groupBy, syncStatus?.viewerId, sort, labelFilter, projectFilter, showVault, vaultIssues, projects]);
+  }, [issues, teamFilter, assignedToMe, groupBy, syncStatus?.viewerId, sort, labelFilter, projectFilter, showVault, vaultIssues, projects, query, searching]);
 
   const foldCtx: FoldContext = { collapsed, peeked, hidden: hiddenStates, showCompleted };
   // The window keydown listener outlives renders, so toggles read the latest
@@ -533,6 +548,8 @@ export function LinearPanel() {
   }
 
   function toggleGroup(key: string) {
+    // Search shows every group open, so a toggle would only change the stored folds unseen.
+    if (searchingRef.current) return;
     const state = groupStatesRef.current.get(key);
     const { hidden, showCompleted: completedShown } = foldCtxRef.current;
     if (state && foldedByStateFilter(state, hidden, completedShown)) {
@@ -779,11 +796,7 @@ export function LinearPanel() {
         e.preventDefault();
         if (e.code === "ArrowUp" && idx === 0) {
           selected?.removeAttribute("data-nav-selected");
-          // Bottom rung above the list: project filter (project view) else team.
-          const rung =
-            root.querySelector<HTMLElement>("#linear-project-filter") ??
-            root.querySelector<HTMLElement>("[role='combobox'], select");
-          rung?.focus();
+          searchRef.current?.focus();
           return;
         }
         const next = e.code === "ArrowDown"
@@ -815,9 +828,48 @@ export function LinearPanel() {
     return () => window.removeEventListener("keydown", onKey);
   }, [keyListenerActive, assignedToMe, groupBy, setAssignedToMe, setShowCompleted, setShowVault, copyIssue]);
 
+  useEffect(() => {
+    if (!keyListenerActive) return;
+    function onKey(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyF") return;
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest("[data-focus-zone='panel'], [data-focus-zone='linear']")) return;
+      if (target.closest("[role='dialog']") || !searchRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      searchRef.current.focus();
+      searchRef.current.select();
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [keyListenerActive]);
+
+  function cursorToFirstRow() {
+    const root = rootRef.current;
+    if (!root) return;
+    searchRef.current?.blur();
+    focusIfPanelZone(root);
+    const first = root.querySelector<HTMLElement>("[data-nav-item]");
+    if (!first) return;
+    for (const item of root.querySelectorAll("[data-nav-selected]")) {
+      item.removeAttribute("data-nav-selected");
+    }
+    first.setAttribute("data-nav-selected", "true");
+    first.scrollIntoView({ block: "nearest" });
+  }
+
+  function openFirstMatch() {
+    const root = rootRef.current;
+    const first = root?.querySelector<HTMLElement>("[data-nav-item]:not([data-group-key])");
+    if (!root || !first) return;
+    // The detail takes its keys from outside text fields.
+    root.focus({ preventScroll: true });
+    first.click();
+  }
+
   // ↑/↓ ladders between the filter selects and the list cursor. Rungs, top→bottom:
-  // team select → project select (project view only) → list. ↓ off the bottom
-  // rung enters the list; ↑ off the top rung is left to the Select natively.
+  // team select → project select (project view only) → search field → list. ↓ off
+  // the bottom select enters the search field; ↑ off the top rung is left to the Select natively.
   // (mirrors ClickUpPanel's Select handler.)
   useEffect(() => {
     if (!keyListenerActive) return;
@@ -837,19 +889,7 @@ export function LinearPanel() {
         e.preventDefault();
         e.stopPropagation();
         const below = rungs[ri + 1];
-        if (below) {
-          below.focus();
-          return;
-        }
-        target.blur();
-        focusIfPanelZone(root);
-        const first = root.querySelector<HTMLElement>("[data-nav-item]");
-        if (!first) return;
-        for (const item of root.querySelectorAll("[data-nav-selected]")) {
-          item.removeAttribute("data-nav-selected");
-        }
-        first.setAttribute("data-nav-selected", "true");
-        first.scrollIntoView({ block: "nearest" });
+        (below ?? searchRef.current)?.focus();
       } else {
         const above = rungs[ri - 1];
         if (!above) return;
@@ -1336,6 +1376,22 @@ export function LinearPanel() {
           </div>
         )}
 
+        <TrackerSearchField
+          ref={searchRef}
+          value={query}
+          onChange={setQuery}
+          label="Search issues"
+          onUp={() =>
+            (
+              rootRef.current?.querySelector<HTMLElement>("#linear-project-filter") ??
+              rootRef.current?.querySelector<HTMLElement>("#linear-team-filter")
+            )?.focus()
+          }
+          onDown={cursorToFirstRow}
+          onEnter={openFirstMatch}
+          onLeave={() => rootRef.current?.focus({ preventScroll: true })}
+        />
+
         {showVault && !vaultConfigured && (
           <div className="shrink-0 border-b border-border/50 bg-secondary/30 px-3 py-1 text-[10px] text-muted-foreground">
             Set an Obsidian vault in Settings to show vault issues.
@@ -1371,7 +1427,11 @@ export function LinearPanel() {
           ) : visibleCount === 0 ? (
             <div className="flex h-full items-center justify-center">
               <span className="text-xs text-muted-foreground">
-                {syncStatus?.lastSync == null ? "Waiting for the first sync…" : "No issues"}
+                {syncStatus?.lastSync == null
+                  ? "Waiting for the first sync…"
+                  : searching
+                    ? `No issues match "${query.trim()}"`
+                    : "No issues"}
               </span>
             </div>
           ) : (
@@ -1379,7 +1439,8 @@ export function LinearPanel() {
               <LinearGroupSection
                 key={group.key}
                 group={group}
-                expanded={!isGroupFolded(group.key, group.state, foldCtx)}
+                expanded={searching || !isGroupFolded(group.key, group.state, foldCtx)}
+                searching={searching}
                 onToggle={() => toggleGroup(group.key)}
                 foldCtx={foldCtx}
                 onToggleGroup={toggleGroup}
@@ -1405,7 +1466,7 @@ export function LinearPanel() {
             ))
           )}
         </div>
-        {!isLoading && visibleCount > 0 && keyListenerActive && <PanelHintFooter hints={linearHints({ showVault })} />}
+        {!isLoading && visibleCount > 0 && keyListenerActive && <PanelHintFooter hints={[...linearHints({ showVault }), { keys: ["ctrl+f"], label: "search" }]} />}
       </div>
     </TooltipProvider>
   );
@@ -1419,6 +1480,7 @@ function LinearGroupSection({
   group,
   expanded,
   onToggle,
+  searching,
   foldCtx,
   onToggleGroup,
   expandedIssueIds,
@@ -1434,6 +1496,7 @@ function LinearGroupSection({
   group: IssueGroup;
   expanded: boolean;
   onToggle: () => void;
+  searching: boolean;
   foldCtx: FoldContext;
   onToggleGroup: (key: string) => void;
   expandedIssueIds: ReadonlySet<string>;
@@ -1497,7 +1560,7 @@ function LinearGroupSection({
       {expanded && !group.stateSubGroups && group.issues.map((issue) => renderNode(issue, 0, new Set<string>()))}
       {expanded && group.stateSubGroups?.map((sub) => {
         const subKey = subGroupKey(group.key, sub.key);
-        const subExpanded = !isGroupFolded(subKey, sub.state, foldCtx);
+        const subExpanded = searching || !isGroupFolded(subKey, sub.state, foldCtx);
         return (
           <div key={subKey}>
             <GroupHeader

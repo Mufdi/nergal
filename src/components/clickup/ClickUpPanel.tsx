@@ -34,6 +34,8 @@ import { focusIfPanelZone } from "@/lib/panelFocus";
 import { CLICKUP_LIST_NAME_CLASS, ROW_ACTIONS_CLASS } from "@/lib/panelRowClasses";
 import { clickupHints } from "@/lib/clickupHints";
 import { PanelHintFooter } from "@/components/ui/PanelHintFooter";
+import { TrackerSearchField } from "@/components/tracker/TrackerSearchField";
+import { matchesSearch } from "@/lib/trackerSearch";
 import { configAtom } from "@/stores/config";
 import { Select } from "@/components/ui/select";
 import { StatusIcon } from "@/components/clickup/StatusIcon";
@@ -194,6 +196,12 @@ export function ClickUpPanel() {
   const sendConfirm = useAtomValue(clickupSendConfirmAtom);
   const zenOpen = useAtomValue(zenModeAtom).open;
   const rootRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  // The window keydown listeners outlive renders.
+  const searchingRef = useRef(searching);
+  searchingRef.current = searching;
+  const searchRef = useRef<HTMLInputElement>(null);
   const [closedLoading, setClosedLoading] = useState(false);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   // Per-task subtask expansion. Default COLLAPSED in the panel (absent = closed);
@@ -391,20 +399,23 @@ export function ClickUpPanel() {
       assignedToMe && userId !== null
         ? pool.filter((t) => t.assignees.some((a) => a.id === userId))
         : pool;
-    const visibleIds = new Set(visible.map((t) => t.id));
+    const searched = searching
+      ? visible.filter((t) => matchesSearch(query, t.custom_id ?? t.id, t.name))
+      : visible;
+    const visibleIds = new Set(searched.map((t) => t.id));
     // A visible task is a top-level row unless its parent is also visible — in
     // which case it nests under that parent instead of grouping separately (so
     // it never renders twice).
-    const topLevel = visible
+    const topLevel = searched
       .filter((t) => !t.parent_id || !visibleIds.has(t.parent_id))
       .sort(compare);
     return {
       groups: groupTasks(topLevel, groupBy),
       closedIds,
-      visibleCount: visible.length,
+      visibleCount: searched.length,
       childMap,
     };
-  }, [tasks, closedTasks, spaceFilter, showClosed, assignedToMe, userId, groupBy, sort]);
+  }, [tasks, closedTasks, spaceFilter, showClosed, assignedToMe, userId, groupBy, sort, query, searching]);
 
   // Latest parent-id set for the expand/collapse-all shortcut (the window
   // keydown closure can't see the freshest childMap without re-subscribing).
@@ -418,6 +429,8 @@ export function ClickUpPanel() {
   const isDefaultSort = sort.field === "updated" && sort.dir === "desc";
 
   function toggleGroup(key: string) {
+    // Search shows every group open, so a toggle would only change the folds unseen.
+    if (searchingRef.current) return;
     setCollapsed((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -555,9 +568,8 @@ export function ClickUpPanel() {
       if (e.code === "ArrowUp" || e.code === "ArrowDown") {
         e.preventDefault();
         if (e.code === "ArrowUp" && idx === 0) {
-          // Top of the list → step up into the Space select.
           selected?.removeAttribute("data-nav-selected");
-          root.querySelector<HTMLElement>("[role='combobox']")?.focus();
+          searchRef.current?.focus();
           return;
         }
         const next = e.code === "ArrowDown"
@@ -587,7 +599,46 @@ export function ClickUpPanel() {
     return () => window.removeEventListener("keydown", onKey);
   }, [listenerActive, setAssignedToMe, setShowClosed, setExpandedTaskIds, assignedToMe, groupBy, copyTaskId]);
 
-  // ↓ from the focused Space select hands control back to the list cursor.
+  useEffect(() => {
+    if (!listenerActive) return;
+    function onKey(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyF") return;
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest("[data-focus-zone='panel'], [data-focus-zone='clickup']")) return;
+      if (target.closest("[role='dialog']") || !searchRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      searchRef.current.focus();
+      searchRef.current.select();
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [listenerActive]);
+
+  function cursorToFirstRow() {
+    const root = rootRef.current;
+    if (!root) return;
+    searchRef.current?.blur();
+    focusIfPanelZone(root);
+    const first = root.querySelector<HTMLElement>("[data-nav-item]");
+    if (!first) return;
+    for (const item of root.querySelectorAll("[data-nav-selected]")) {
+      item.removeAttribute("data-nav-selected");
+    }
+    first.setAttribute("data-nav-selected", "true");
+    first.scrollIntoView({ block: "nearest" });
+  }
+
+  function openFirstMatch() {
+    const root = rootRef.current;
+    const first = root?.querySelector<HTMLElement>("[data-nav-item]:not([data-group-key])");
+    if (!root || !first) return;
+    // The detail takes its keys from outside text fields.
+    root.focus({ preventScroll: true });
+    first.click();
+  }
+
+  // ↓ from the focused Space select goes to the search field.
   // Capture-phase on window so it runs BEFORE the select trigger's own
   // capture handler (which would otherwise do a body-wide focus walk —
   // its scope selector has no anchor inside this panel).
@@ -602,16 +653,7 @@ export function ClickUpPanel() {
       if (target !== root.querySelector("[role='combobox']")) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.code !== "ArrowDown") return;
-      target.blur();
-      focusIfPanelZone(root);
-      const first = root.querySelector<HTMLElement>("[data-nav-item]");
-      if (!first) return;
-      for (const item of root.querySelectorAll("[data-nav-selected]")) {
-        item.removeAttribute("data-nav-selected");
-      }
-      first.setAttribute("data-nav-selected", "true");
-      first.scrollIntoView({ block: "nearest" });
+      if (e.code === "ArrowDown") searchRef.current?.focus();
     }
     window.addEventListener("keydown", onSelectKey, true);
     return () => window.removeEventListener("keydown", onSelectKey, true);
@@ -853,6 +895,17 @@ export function ClickUpPanel() {
         ))}
       </div>
 
+      <TrackerSearchField
+        ref={searchRef}
+        value={query}
+        onChange={setQuery}
+        label="Search tasks"
+        onUp={() => rootRef.current?.querySelector<HTMLElement>("[role='combobox']")?.focus()}
+        onDown={cursorToFirstRow}
+        onEnter={openFirstMatch}
+        onLeave={() => rootRef.current?.focus({ preventScroll: true })}
+      />
+
       {syncStatus?.state === "error" && syncStatus.error && (
         <Tooltip>
           <TooltipTrigger
@@ -877,7 +930,11 @@ export function ClickUpPanel() {
         ) : visibleCount === 0 ? (
           <div className="flex h-full items-center justify-center">
             <span className="text-xs text-muted-foreground">
-              {syncStatus?.last_sync == null ? "Waiting for the first sync…" : "No tasks"}
+              {syncStatus?.last_sync == null
+                ? "Waiting for the first sync…"
+                : searching
+                  ? `No tasks match "${query.trim()}"`
+                  : "No tasks"}
             </span>
           </div>
         ) : (
@@ -885,7 +942,7 @@ export function ClickUpPanel() {
             <GroupSection
               key={group.key}
               group={group}
-              expanded={!collapsed.has(group.key)}
+              expanded={searching || !collapsed.has(group.key)}
               onToggle={() => toggleGroup(group.key)}
               expandedTaskIds={expandedTaskIds}
               onToggleTask={toggleTaskExpand}
@@ -901,7 +958,7 @@ export function ClickUpPanel() {
         )}
       </div>
       {!holdingForUser && visibleCount > 0 && detailTaskId === null && (
-        <PanelHintFooter hints={clickupHints()} />
+        <PanelHintFooter hints={[...clickupHints(), { keys: ["ctrl+f"], label: "search" }]} />
       )}
     </div>
     </TooltipProvider>

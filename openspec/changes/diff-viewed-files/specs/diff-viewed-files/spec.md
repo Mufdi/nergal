@@ -95,6 +95,18 @@ A mark SHALL hold for the exact diff text that was on screen. When the diff of a
 - **WHEN** the agent replaces its content, and it is still binary
 - **THEN** it shows "Changed since viewed"
 
+### Requirement: Space belongs to a button only by keyboard
+
+In the diff of a file, in the pull request viewer and in the Files list, `Space` SHALL press a button that the keyboard focused. After a press of the mouse on a button, `Space` SHALL act on the diff or on the list, not on that button.
+
+#### Scenario: Space after a click folds the chunk
+
+- **GIVEN** the diff of `a.ts` with its first chunk open and no mark
+- **WHEN** the user clicks `Viewed` with the mouse and then presses `Space`
+- **THEN** the first chunk is folded, and `a.ts` is still viewed
+- **WHEN** the focus goes to another button and comes back to `Viewed` with the keyboard, and the user presses `Space`
+- **THEN** `a.ts` has no mark
+
 ### Requirement: The file lists show the marks
 
 The Files list and the file list of the full view SHALL show a viewed file dimmed with a check, and a changed one with a mark named "Changed since viewed". The title of the list in the full view SHALL count the viewed files. Every list SHALL load its marks when it opens, whatever view opened it. It SHALL follow an edit without a click, at its normal refresh. A list without marks SHALL read no diff.

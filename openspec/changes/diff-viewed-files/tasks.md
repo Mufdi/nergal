@@ -25,6 +25,9 @@
 - [x] 4.1 Test (Red): "A push changes one of two viewed files", "Marks belong to one pull request", "V waits for the file picker to close", "V marks no file in the Guide view"
 - [x] 4.2 The button, `V`, the hint, the picker and the PR file list
 
+- [x] 4.3 Test (Red), from the deb13 walk: "Space after a click folds the chunk"
+- [x] 4.4 Remember the button that the mouse pressed (`src/lib/keyboardFocus.ts`) in the three key handlers
+
 ## 5. Verification
 
 - [x] 5.1 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`

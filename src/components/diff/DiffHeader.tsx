@@ -7,13 +7,18 @@ import type { ModelSection } from "@/lib/diffModel";
 import { toastsAtom } from "@/stores/toast";
 import type { ViewedState } from "@/stores/viewedFiles";
 
-// A folder has no width of its own and only fills what the names leave, so it gives way first.
+// A folder only fills what the names leave, so it gives way first. It keeps room for an ellipsis, or
+// one letter of it would read as part of the name.
 function PathParts({ path, nameClass = "" }: { path: string; nameClass?: string }) {
   const cut = path.lastIndexOf("/") + 1;
   return (
     <>
       {cut > 0 && (
-        <span data-diff-folder className="w-0 max-w-max grow truncate text-muted-foreground">
+        <span
+          data-diff-folder
+          className="w-0 max-w-max grow truncate text-muted-foreground"
+          style={{ minWidth: `${Math.min(cut, 3)}ch` }}
+        >
           {withHiddenMarks(path.slice(0, cut))}
         </span>
       )}

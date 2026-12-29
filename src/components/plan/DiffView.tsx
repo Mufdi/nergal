@@ -5,6 +5,7 @@ import { DiffRows, type DiffRowsHandle } from "@/components/diff/DiffRows";
 import { CopyDiffButton, DiffPath, DiffStat, ViewedButton } from "@/components/diff/DiffHeader";
 import { buildDiffModel, mapChunks, type DiffModel, type ModelSection } from "@/lib/diffModel";
 import { keepUnchanged } from "@/lib/diffReuse";
+import { isButtonByKeyboard } from "@/lib/keyboardFocus";
 import type { NoChunkReason } from "@/lib/prDiff";
 import { useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
@@ -298,7 +299,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
           return;
         }
       }
-      if (e.code === "Space" && !e.altKey && !target?.matches("button:focus-visible")) {
+      if (e.code === "Space" && !e.altKey && !isButtonByKeyboard(target)) {
         e.preventDefault();
         toggleCollapse(activeHunk);
       }

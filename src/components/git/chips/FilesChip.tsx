@@ -3,6 +3,7 @@ import { invoke, subscribe } from "@/lib/tauri";
 import { onCtlDomainChanged } from "@/lib/ctl/domainSubscribe";
 import { useSetAtom, useAtomValue } from "jotai";
 import { chipKeysActive } from "@/lib/gitChipKeys";
+import { isButtonByKeyboard } from "@/lib/keyboardFocus";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { refreshGitInfoAtom } from "@/stores/git";
 import { triggerShipAtom } from "@/stores/ship";
@@ -237,7 +238,7 @@ export function FilesChip({ sessionId, ahead, inZen = false }: FilesChipProps) {
         setFileCursor((i) => (i - 1 + flat.length) % flat.length);
         return;
       }
-      if ((e.code === "Space" || e.code === "Enter") && target?.matches("button:focus-visible")) return;
+      if ((e.code === "Space" || e.code === "Enter") && isButtonByKeyboard(target)) return;
       if (e.code === "Space") {
         e.preventDefault();
         const entry = flat[fileCursorRef.current];

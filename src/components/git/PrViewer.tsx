@@ -55,6 +55,7 @@ import { Hint, HintBar } from "@/components/ui/hint-bar";
 import { owningSession, usePrBranchOpen } from "@/components/git/prBranchSession";
 import { confirm } from "@/lib/confirm";
 import { escapeHtml } from "@/lib/escapeHtml";
+import { isButtonByKeyboard } from "@/lib/keyboardFocus";
 import { mergeAfterConfirm, prViewerKeyAction } from "@/lib/prViewerKeys";
 import { withHiddenMarks } from "@/components/diff/HiddenChars";
 import { appStore } from "@/stores/jotaiStore";
@@ -830,7 +831,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         || target?.getAttribute("contenteditable") === "true";
       if (inField) return;
       // A button that the mouse left focused must not take Space away from the chunk.
-      if (e.code === "Space" && target?.matches("button:focus-visible")) return;
+      if (e.code === "Space" && isButtonByKeyboard(target)) return;
       if (e.defaultPrevented || appStore.get(leaderPendingAtom)) return;
 
       const guide = guideShown?.guide;

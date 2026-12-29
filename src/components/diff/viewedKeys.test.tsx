@@ -197,6 +197,27 @@ describe("V and the reads of the viewed files", () => {
     expect(count()).toBe(4);
   });
 
+  it("Space after a click on Viewed folds the chunk", async () => {
+    const backend = viewedBackend();
+    backend.write(A, ONE);
+    await showDiff();
+    const button = viewedButton()!;
+    // WebKitGTK answers this for a button that the mouse left focused.
+    const matches = button.matches.bind(button);
+    Object.defineProperty(button, "matches", {
+      value: (selector: string) => selector === "button:focus-visible" || matches(selector),
+    });
+
+    fireEvent.mouseDown(button);
+    button.focus();
+    await act(async () => void fireEvent.click(button));
+    await settle();
+    fireEvent.keyDown(button, { code: "Space", key: " " });
+
+    expect(separators()[0].textContent).toContain("hidden");
+    expect(backend.calls("set_file_viewed")).toHaveLength(1);
+  });
+
   it("the diff of a commit takes no mark, even when its answer has a digest", async () => {
     const backend = viewedBackend();
     const answer = vi.mocked(invoke).getMockImplementation()!;

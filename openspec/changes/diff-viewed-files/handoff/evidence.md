@@ -73,3 +73,9 @@ Test first. Before the change, the two new tests of `viewedKeys.test.tsx` and se
 Checks: Rust tests of git, viewed files, branches, conflicts, ctl commands and worktree 1322 passed; `clippy --all-targets -- -D warnings` and `cargo fmt --check` clean; frontend folder gate 2824 passed; `tsc` clean; `vite build` ok; locked hashes match.
 
 Limits: git still quotes a name with a tab or a quote inside the diff text, so the header of such a rename shows the quoted old name. Unstaging a rename ends its mark, because its diff is then that of a new file. Not checked in the real app. The full Rust suite was not run.
+
+## Fix from the deb13 walk (2026-12-29)
+
+- After a click on `Viewed`, `Space` pressed it again and the mark was undone. WebKitGTK reports `:focus-visible` on a button that the mouse focused once a key is pressed, so the old rule failed there and passed in the tests. The rule now also remembers the button that the mouse pressed. Test: `src/lib/keyboardFocus.test.ts`, with an element that matches as WebKitGTK does.
+- A folder cut to one letter read as part of the name (`salpha.ts`). It keeps room for three characters, so the ellipsis shows.
+- An open pull request does not read a newer head by itself: the viewer reads the diff when it opens and its copy is over 60 seconds old. That is how it was before this change.

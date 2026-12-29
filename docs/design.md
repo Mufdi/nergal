@@ -143,7 +143,7 @@ Variable Geist is loaded via `@fontsource-variable/geist` and aliased to
 ```
 text-[10px] font-medium uppercase tracking-wider text-muted-foreground
 ```
-Used in: Workspaces header, Tasks header, palette categories, AskUserModal
+Used in: Workspaces header, activity drawer tasks header, palette categories, AskUserModal
 question headers.
 
 **Numbers** that align in columns (counts, line diffs, ages, shortcut numbers):
@@ -335,9 +335,9 @@ The sidebar uses a keyboard-gated variant: the strip mounts at the bottom of
 the workspaces card only after keyboard use (a keyboard-signaled zone entry or
 an arrow/`Enter` press in the zone) and unmounts when focus leaves, so a click
 never shifts the list. Width rule on the card: labels from 200 px, keys only
-from 120 px, hidden below. Chips inside a header button (Tasks island) use
-`Kbd size="sm"` in an `aria-hidden` wrapper so the button's accessible name
-stays unchanged, and show from a `@[240px]` container query.
+from 120 px, hidden below. Chips beside a header's buttons (tasks mini panel of
+the activity drawer) use `Kbd size="sm"` in an `aria-hidden` wrapper, and show
+from a `@[240px]` container query.
 
 The `CommandPalette` renders its own KeyBadges inline — they should migrate
 to `Kbd` (open follow-up).
@@ -530,6 +530,10 @@ to bound it.
 Header: `h-8` with `border-b border-border` (full strength here, not /50,
 because the drawer needs more visual separation from its content). Right side
 holds inline actions: `Open as Tab` (text + ExternalLink icon), close (X).
+
+The activity drawer shows the tasks of the session in a mini panel at the left of
+its timeline (`w-64`, at most 40% of the drawer, `border-r border-border/30`).
+Without tasks there is no panel and the timeline takes the full width.
 
 ### 3.12 Lists & nav rows
 
@@ -750,7 +754,7 @@ imports the library. Behaviour and keyboard rules live in
 |------|-------|
 | Stack | pinned at the `notice_corner` setting (`notice_corner_browser` while a browser page is visible): `bottom-3` or `top-11`, `left-3` or `right-3`, no level of its own: toasts are `z-[60]` (above dialogs, below tooltips and the which-key hint at `z-[70]`), the request card is `z-[59]` and goes to 49, behind the dialog, while a dialog or the command palette is open; at most the window height minus 56 px; the request card sits at the window edge |
 | Region | `w-88`, scrolls when the stack is full |
-| Toast | `bg-popover`, `border-border`, `rounded-lg`, `shadow-lg`, `p-2.5`; flat list, newest at the bottom |
+| Toast | `bg-popover`, `border-2 border-primary` (`border border-border` with the setting `toast_accent_border` off), `rounded-lg`, `shadow-lg`, `p-2.5`; flat list, newest at the bottom |
 | Icon | `size-3.5`: success `text-green-500`, error `text-destructive`, info `text-primary` |
 | Title / description | `text-xs font-medium` as written / `text-[11px] text-popover-foreground/75`, both wrap anywhere; a description scrolls past 8 lines |
 | Action, close | always visible; bordered `text-[11px]` button and an `XIcon` button (24 px hit area, `text-popover-foreground/75`); error toasts also say `Error:` to screen readers |

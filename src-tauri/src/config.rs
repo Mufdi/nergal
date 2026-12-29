@@ -175,6 +175,9 @@ pub struct Config {
     /// Off by default — opt-in for users who want the Hyprland-y emphasis.
     #[serde(default)]
     pub panel_glow: bool,
+    /// When true, toasts carry the accent border of the active panel.
+    #[serde(default = "default_true")]
+    pub toast_accent_border: bool,
     /// Path where scratchpad notes (`.md` files) live. Defaults to
     /// `~/.config/nergal/scratchpad/`. Can be changed at runtime via
     /// `scratchpad_set_path`; the new value is persisted here.
@@ -591,6 +594,7 @@ impl Default for Config {
             sidebar_dot_grid: false,
             panel_focus_pulse: false,
             panel_glow: false,
+            toast_accent_border: true,
             scratchpad_path: None,
             default_agent: None,
             agent_overrides: HashMap::new(),

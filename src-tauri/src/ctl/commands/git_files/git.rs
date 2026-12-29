@@ -69,9 +69,16 @@ async fn changed_files(
     let files: Vec<Value> = files
         .iter()
         .map(|f| {
-            let path = std::path::Path::new(&f.path);
-            let rel = path.strip_prefix(&target.cwd).unwrap_or(path);
-            json!({"path": rel.to_string_lossy(), "status": f.status})
+            let relative = |path: &str| {
+                let path = std::path::Path::new(path);
+                let rel = path.strip_prefix(&target.cwd).unwrap_or(path);
+                rel.to_string_lossy().into_owned()
+            };
+            let mut file = json!({"path": relative(&f.path), "status": f.status});
+            if let Some(old) = &f.old_path {
+                file["old_path"] = json!(relative(old));
+            }
+            file
         })
         .collect();
     Ok(json!({"session_id": target.id, "files": files}))

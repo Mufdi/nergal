@@ -50,10 +50,11 @@ interface PrPreviewData {
 }
 interface PrInfo { number: number; title: string; state: string; url: string }
 interface ShipResult { commit_hash: string | null; pr_info: PrInfo }
-interface ChangedFile { path: string; status: string }
+interface ChangedFile { path: string; status: string; old_path?: string }
 interface GitFullStatus { staged: ChangedFile[]; unstaged: ChangedFile[]; untracked: string[] }
 interface StageEntry {
   path: string;
+  oldPath?: string;
   status: string;
   source: "staged" | "unstaged" | "untracked";
 }
@@ -182,7 +183,7 @@ export function ShipDialog() {
       // filtered against tooling paths. Default-check everything so the
       // user can hit Ctrl+1/2/3 immediately for the common case.
       const entries: StageEntry[] = [
-        ...status.staged.map((f) => ({ path: f.path, status: f.status, source: "staged" as const })),
+        ...status.staged.map((f) => ({ path: f.path, oldPath: f.old_path, status: f.status, source: "staged" as const })),
         ...status.unstaged.map((f) => ({ path: f.path, status: f.status, source: "unstaged" as const })),
         ...status.untracked.map((p) => ({ path: p, status: "??", source: "untracked" as const })),
       ].filter((e) => !isToolingPath(e.path));
@@ -856,7 +857,9 @@ function StagePicker({
                 {isChecked && <Check size={9} strokeWidth={3} />}
               </span>
               <span className={`shrink-0 w-5 text-center ${sourceColor}`}>{entry.status}</span>
-              <span className="flex-1 truncate text-foreground/85">{entry.path}</span>
+              <span className="flex-1 truncate text-foreground/85">
+                {entry.oldPath ? `${entry.oldPath} → ${entry.path}` : entry.path}
+              </span>
               <span className="shrink-0 text-[9px] uppercase tracking-wider text-muted-foreground/60">{entry.source}</span>
             </div>
           );

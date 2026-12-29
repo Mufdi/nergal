@@ -7,7 +7,6 @@ use tauri::State;
 
 use super::git::DiffResponse;
 use super::shared::{blocking, resolve_session_cwd};
-use super::viewed_files::diff_digest;
 use super::workspaces_sessions::{
     build_new_session, capabilities_for_agent_id, deleted_branches_record,
     extend_plan_watcher_for_session, kept_message,
@@ -416,7 +415,7 @@ pub(crate) fn commit_file_diff_core(
     let diff_text = commit_file_diff(&base, hash, file_path).map_err(|e| e.to_string())?;
     Ok(DiffResponse {
         file_path: file_path.to_string(),
-        digest: diff_digest(&diff_text),
+        digest: None,
         diff_text,
         is_new: false,
         unchanged: false,

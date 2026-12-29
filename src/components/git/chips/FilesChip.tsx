@@ -32,6 +32,7 @@ import { ShortcutKbd } from "@/components/ui/ShortcutKbd";
 interface ChangedFile {
   path: string;
   status: string;
+  old_path?: string;
 }
 
 interface GitFullStatus {
@@ -278,6 +279,7 @@ export function FilesChip({ sessionId, ahead, inZen = false }: FilesChipProps) {
               key={f.path}
               path={f.path}
               status={f.status}
+              oldPath={f.old_path}
               viewed={viewedState(f.path)}
               actionIcon={<Minus size={10} />}
               actionLabel="Unstage"
@@ -434,6 +436,7 @@ function FileSection({
 function FileRow({
   path,
   status,
+  oldPath,
   viewed,
   actionIcon,
   actionLabel,
@@ -447,6 +450,7 @@ function FileRow({
 }: {
   path: string;
   status: string;
+  oldPath?: string;
   viewed: ViewedState;
   actionIcon: React.ReactNode;
   actionLabel: string;
@@ -491,7 +495,7 @@ function FileRow({
           >
             {filename}
           </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-[10px]">{path}</TooltipContent>
+          <TooltipContent side="bottom" className="text-[10px]">{oldPath ? `${oldPath} → ${path}` : path}</TooltipContent>
         </Tooltip>
         <ViewedMarkIcon state={viewed} />
         <button

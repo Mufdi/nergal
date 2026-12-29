@@ -66,8 +66,9 @@ pub struct DiffResponse {
     pub file_path: String,
     pub diff_text: String,
     pub is_new: bool,
-    /// The digest that a viewed mark of this text stores.
-    pub digest: String,
+    /// The digest that a viewed mark of this text stores. None for the diff of a
+    /// commit, which takes no mark.
+    pub digest: Option<String>,
     /// A tracked file without changes: `diff_text` is then its whole content.
     pub unchanged: bool,
 }
@@ -102,7 +103,7 @@ pub(crate) fn file_diff_core(
 
     Ok(DiffResponse {
         file_path: file_path.to_string(),
-        digest: diff_digest(&diff_text),
+        digest: Some(diff_digest(&diff_text)),
         diff_text,
         is_new,
         unchanged,
@@ -741,3 +742,7 @@ pub(crate) fn git_push_blocking(db: &SharedDb, session_id: String) -> Result<boo
 #[cfg(test)]
 #[path = "git_core_tests.rs"]
 mod git_core_tests;
+
+#[cfg(all(test, unix))]
+#[path = "git_rename_tests.rs"]
+mod git_rename_tests;

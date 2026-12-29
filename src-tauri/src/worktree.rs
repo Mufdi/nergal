@@ -1244,8 +1244,13 @@ pub fn session_file_diff(cwd: &Path, file_path: &str) -> Result<SessionFileDiff>
     let stdout = String::from_utf8_lossy(&output.stdout);
 
     if !stdout.trim().is_empty() {
+        let renamed = if is_new_file_diff(&stdout) {
+            staged_rename_diff(cwd, &rel_path)?
+        } else {
+            None
+        };
         return Ok(SessionFileDiff {
-            text: stdout.into_owned(),
+            text: renamed.unwrap_or_else(|| stdout.into_owned()),
             unchanged: false,
         });
     }
@@ -1278,6 +1283,34 @@ pub fn session_file_diff(cwd: &Path, file_path: &str) -> Result<SessionFileDiff>
         text: String::from_utf8_lossy(&output.stdout).into_owned(),
         unchanged: same_as_head && is_tracked(cwd, &rel_path)?,
     })
+}
+
+fn diff_header(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().take_while(|line| !line.starts_with("@@"))
+}
+
+fn is_new_file_diff(text: &str) -> bool {
+    diff_header(text).any(|line| line.starts_with("new file mode"))
+}
+
+/// The diff of a staged rename against its old path. Git reports a rename only
+/// when both paths are in the pathspec. None when the file is not a rename, or
+/// when nothing of the old content is left and git gives two diffs.
+fn staged_rename_diff(cwd: &Path, rel_path: &str) -> Result<Option<String>> {
+    let Some(old_path) = staged_rename_source(cwd, rel_path)? else {
+        return Ok(None);
+    };
+    let output = git()
+        .args(FIXED_DIFF_PREFIXES)
+        .args(["-c", "core.quotePath=false", "--literal-pathspecs"])
+        // The lowest threshold: edits after the rename must not split the pair.
+        .args(["diff", "HEAD", "-M1%", "--", &old_path, rel_path])
+        .current_dir(cwd)
+        .output()
+        .context("failed to execute git diff of a rename")?;
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let is_rename = diff_header(&text).any(|line| line.starts_with("rename from "));
+    Ok(is_rename.then_some(text))
 }
 
 fn is_tracked(cwd: &Path, rel_path: &str) -> Result<bool> {
@@ -1333,14 +1366,26 @@ pub fn diff_shortstat(cwd: &Path) -> Result<DiffShortstat> {
 pub struct ChangedFile {
     pub path: String,
     pub status: String,
+    /// The path before a rename.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
+}
+
+/// The fields of a `-z` listing. Without `-z` git quotes a name that has a tab,
+/// a quote or a non-ASCII character, and that name then matches no file.
+fn nul_fields(stdout: &[u8]) -> impl Iterator<Item = String> + '_ {
+    stdout
+        .split(|b| *b == 0)
+        .filter(|field| !field.is_empty())
+        .map(|field| String::from_utf8_lossy(field).into_owned())
 }
 
 /// List files changed in the working tree compared to HEAD.
 ///
-/// Runs `git status --porcelain` and parses the output.
+/// Runs `git status --porcelain -z` and parses the output.
 pub fn changed_files(cwd: &Path) -> Result<Vec<ChangedFile>> {
     let output = git()
-        .args(["status", "--porcelain"])
+        .args(["status", "--porcelain", "-z"])
         .current_dir(cwd)
         .output()
         .context("failed to execute git status")?;
@@ -1350,109 +1395,108 @@ pub fn changed_files(cwd: &Path) -> Result<Vec<ChangedFile>> {
         anyhow::bail!("git status failed: {stderr}");
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    // Return absolute paths to match hook event paths
+    let absolute = |rel: &str| cwd.join(rel).to_string_lossy().into_owned();
     let mut files = Vec::new();
+    let mut fields = nul_fields(&output.stdout);
 
-    for line in stdout.lines() {
-        if line.len() < 4 {
+    while let Some(record) = fields.next() {
+        let (Some(xy), Some(rel_path)) = (record.get(..2), record.get(3..)) else {
             continue;
-        }
-        let xy = &line[..2];
-        let rel_path = &line[3..];
-
+        };
+        // The new path comes first here, unlike in `git diff --name-status -z`.
+        let source = if xy.contains(['R', 'C']) {
+            fields.next()
+        } else {
+            None
+        };
+        let renamed = xy.contains('R');
         let status = match xy.trim() {
+            _ if renamed => "Rename",
+            _ if xy.contains('C') => "Create",
             "A" | "??" => "Create",
-            "M" | "MM" => "Edit",
             "D" => "Delete",
             _ => "Edit",
         };
 
-        // Return absolute paths to match hook event paths
-        let abs_path = cwd.join(rel_path).to_string_lossy().into_owned();
-
         files.push(ChangedFile {
-            path: abs_path,
+            path: absolute(rel_path),
             status: status.to_string(),
+            old_path: source.filter(|_| renamed).map(|old| absolute(&old)),
         });
     }
 
     Ok(files)
+}
+
+fn parse_name_status(stdout: &[u8]) -> Vec<ChangedFile> {
+    let mut files = Vec::new();
+    let mut fields = nul_fields(stdout);
+    while let Some(code) = fields.next() {
+        // A rename and a copy carry a score (`R100`) and two paths, old then new.
+        let source = if code.starts_with(['R', 'C']) {
+            fields.next()
+        } else {
+            None
+        };
+        let Some(path) = fields.next() else { break };
+        let status = match code.chars().next() {
+            Some('A' | 'C') => "Create",
+            Some('D') => "Delete",
+            Some('R') => "Rename",
+            _ => "Edit",
+        };
+        files.push(ChangedFile {
+            path,
+            status: status.to_string(),
+            old_path: source.filter(|_| status == "Rename"),
+        });
+    }
+    files
 }
 
 /// List staged files via `git diff --cached --name-status`.
 pub fn staged_files(cwd: &Path) -> Result<Vec<ChangedFile>> {
     let output = git()
-        .args(["diff", "--cached", "--name-status"])
+        .args(["diff", "--cached", "--name-status", "-z"])
         .current_dir(cwd)
         .output()
         .context("failed to execute git diff --cached")?;
+    Ok(parse_name_status(&output.stdout))
+}
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut files = Vec::new();
-    for line in stdout.lines() {
-        let mut parts = line.splitn(2, '\t');
-        let Some(status_char) = parts.next() else {
-            continue;
-        };
-        let Some(path) = parts.next() else { continue };
-        let status = match status_char.trim() {
-            "A" => "Create",
-            "M" => "Edit",
-            "D" => "Delete",
-            "R" => "Rename",
-            _ => "Edit",
-        };
-        files.push(ChangedFile {
-            path: path.to_string(),
-            status: status.to_string(),
-        });
-    }
-    Ok(files)
+/// The old path of a file whose rename is staged.
+fn staged_rename_source(cwd: &Path, rel_path: &str) -> Result<Option<String>> {
+    let output = git()
+        .args(["diff", "--cached", "--name-status", "-z", "--relative"])
+        .current_dir(cwd)
+        .output()
+        .context("failed to execute git diff --cached")?;
+    Ok(parse_name_status(&output.stdout)
+        .into_iter()
+        .find(|file| file.path == rel_path)
+        .and_then(|file| file.old_path))
 }
 
 /// List unstaged (modified tracked) files via `git diff --name-status`.
 pub fn unstaged_files(cwd: &Path) -> Result<Vec<ChangedFile>> {
     let output = git()
-        .args(["diff", "--name-status"])
+        // Each side of a rename is staged on its own, so each one needs a row.
+        .args(["diff", "--name-status", "-z", "--no-renames"])
         .current_dir(cwd)
         .output()
         .context("failed to execute git diff")?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut files = Vec::new();
-    for line in stdout.lines() {
-        let mut parts = line.splitn(2, '\t');
-        let Some(status_char) = parts.next() else {
-            continue;
-        };
-        let Some(path) = parts.next() else { continue };
-        let status = match status_char.trim() {
-            "M" => "Edit",
-            "D" => "Delete",
-            _ => "Edit",
-        };
-        files.push(ChangedFile {
-            path: path.to_string(),
-            status: status.to_string(),
-        });
-    }
-    Ok(files)
+    Ok(parse_name_status(&output.stdout))
 }
 
 /// List untracked files via `git ls-files --others --exclude-standard`.
 pub fn untracked_files(cwd: &Path) -> Result<Vec<String>> {
     let output = git()
-        .args(["ls-files", "--others", "--exclude-standard"])
+        .args(["ls-files", "--others", "--exclude-standard", "-z"])
         .current_dir(cwd)
         .output()
         .context("failed to execute git ls-files")?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    Ok(stdout
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(String::from)
-        .collect())
+    Ok(nul_fields(&output.stdout).collect())
 }
 
 /// Rename the current branch in place. Local-only by design: the remote
@@ -1484,7 +1528,7 @@ pub fn rename_current_branch(cwd: &Path, new_name: &str) -> Result<()> {
 pub fn stage_file(cwd: &Path, path: &str) -> Result<()> {
     let safe = crate::fs_guard::resolve_within_base(cwd, path).map_err(|e| anyhow::anyhow!(e))?;
     let output = git()
-        .args(["add", "--"])
+        .args(["--literal-pathspecs", "add", "--"])
         .arg(&safe)
         .current_dir(cwd)
         .output()
@@ -1497,11 +1541,22 @@ pub fn stage_file(cwd: &Path, path: &str) -> Result<()> {
 }
 
 /// Unstage a single file. See `stage_file` for the path-vetting rationale.
+/// A staged rename is unstaged whole: its new path alone would leave the
+/// deletion of the old one in the index.
 pub fn unstage_file(cwd: &Path, path: &str) -> Result<()> {
-    let safe = crate::fs_guard::resolve_within_base(cwd, path).map_err(|e| anyhow::anyhow!(e))?;
+    let vet = |path: &str| {
+        crate::fs_guard::resolve_within_base(cwd, path).map_err(|e| anyhow::anyhow!(e))
+    };
+    let safe = vet(path)?;
+    let given = Path::new(path);
+    let rel_path = given.strip_prefix(cwd).unwrap_or(given).to_string_lossy();
+    let old_path = staged_rename_source(cwd, &rel_path)?
+        .map(|old| vet(&old))
+        .transpose()?;
     let output = git()
-        .args(["restore", "--staged", "--"])
+        .args(["--literal-pathspecs", "restore", "--staged", "--"])
         .arg(&safe)
+        .args(old_path)
         .current_dir(cwd)
         .output()
         .context("failed to execute git restore --staged")?;

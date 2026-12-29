@@ -137,6 +137,30 @@ async fn pull_the_target_into_the_session() {
 }
 
 #[tokio::test]
+async fn a_staged_rename_gives_its_old_path_and_is_unstaged_whole() {
+    let s = setup(ON);
+    std::fs::write(s.w1.join("old.txt"), "z\n").unwrap();
+    git(&s.w1, &["add", "old.txt"]);
+    git(&s.w1, &["commit", "-q", "-m", "work"]);
+    git(&s.w1, &["mv", "old.txt", "new.txt"]);
+    let renamed = json!([{"path": "new.txt", "status": "Rename", "old_path": "old.txt"}]);
+
+    let status = s.gf.run(&caller("S1"), "git.status", json!({})).await;
+    let changed =
+        s.gf.run(&caller("S1"), "git.changed-files", json!({}))
+            .await;
+    assert_eq!(status["result"]["staged"], renamed, "{status}");
+    assert_eq!(changed["result"]["files"], renamed, "{changed}");
+
+    let out =
+        s.gf.run(&caller("S1"), "git.unstage", json!({"path": "new.txt"}))
+            .await;
+    assert_eq!(out["ok"], true, "{out}");
+    let status = s.gf.run(&caller("S1"), "git.status", json!({})).await;
+    assert_eq!(status["result"]["staged"], json!([]), "{status}");
+}
+
+#[tokio::test]
 async fn read_commands_return_the_core_output_with_the_session_echoed() {
     let s = setup(ON);
     std::fs::write(s.w1.join("z.txt"), "z\n").unwrap();

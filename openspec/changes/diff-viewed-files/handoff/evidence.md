@@ -56,3 +56,20 @@ Test first: the five new tests failed before the change (two in `viewedFilesOrde
 - L1, one `git diff` for all paths: not done, because the text is not clearly the same. In a shared diff git can pair two marked paths as one rename. `--no-renames` avoids that, but an external diff, a submodule in log format and an unmerged path give text without a `diff --git` line to split at, and a file replaced by a folder gives sections of other paths. This is reasoning from the behaviour of git, not a measurement.
 - L2: `Space` stays with a button that has the keyboard focus, in the session diff as in the pull request viewer (which had the rule). The Files list also took `Space` (stage) and `Enter` from the buttons of a diff open inside it; it leaves both now. The rule uses `:focus-visible`, so after a mouse click `Space` still folds the chunk.
 - Gate: 2815 of 2822. The seven failures are all in `prViewerPanel.test.tsx`, an untracked file of the guide work that was in progress. The only `tsc` error is in that file too.
+
+## Two defects from the walk: the mark of a commit, and a staged rename
+
+Test first. Before the change, the two new tests of `viewedKeys.test.tsx` and seven of the ten in `git_rename_tests.rs` failed on the defects. An eighth, the commit digest one, first failed on an invalid hash in the test itself, so it was not seen failing on the defect. The other two are guards.
+
+- A commit takes no mark: `DiffView` ignores the digest when it shows a commit, and `DiffResponse.digest` is now optional and empty for a commit. This replaces the note above that says that `get_commit_file_diff` returns a digest. The old tests missed it because the shared mock gives no digest for a commit.
+- Lists: `staged_files`, `unstaged_files`, `untracked_files` and `changed_files` read `-z` output, so a tab, a quote, a line break or a non-ASCII character stays as it is on disk. A rename has the status `Rename`, its new path, and `old_path`. A copy is a new file (`Create`), without `old_path`.
+- Unstaged renames (`git add -N`) give one row for each side, because each side is staged on its own.
+- Diff: only a file that is new against HEAD asks for the staged renames, so the text of every other file is unchanged. The rename diff uses both paths and the lowest similarity (1%), so edits after the `git mv` keep it as one diff. When nothing of the old content is left, the file shows as new.
+- Unstage restores both sides of a rename. Before, the deletion of the old path stayed staged.
+- Stage and unstage now read the path literally: staging `app/[id].ts` also staged `app/i.ts`.
+- ctl: `git.status` and `git.changed-files` give `old_path` for a rename. The staged counts and the commit needed no change.
+- UI: "old → new" in the tooltip of the Files list, in the rows of the Ship dialog, and in the header of the diff.
+
+Checks: Rust tests of git, viewed files, branches, conflicts, ctl commands and worktree 1322 passed; `clippy --all-targets -- -D warnings` and `cargo fmt --check` clean; frontend folder gate 2824 passed; `tsc` clean; `vite build` ok; locked hashes match.
+
+Limits: git still quotes a name with a tab or a quote inside the diff text, so the header of such a rename shows the quoted old name. Unstaging a rename ends its mark, because its diff is then that of a new file. Not checked in the real app. The full Rust suite was not run.

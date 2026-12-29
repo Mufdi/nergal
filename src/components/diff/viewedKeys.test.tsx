@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { invoke } from "@tauri-apps/api/core";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Provider } from "jotai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PrViewer } from "@/components/git/PrViewer";
@@ -194,5 +195,57 @@ describe("V and the reads of the viewed files", () => {
 
     await backend.agentEdit(store, A, ONE);
     expect(count()).toBe(4);
+  });
+
+  it("the diff of a commit takes no mark, even when its answer has a digest", async () => {
+    const backend = viewedBackend();
+    const answer = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command, args, options) => {
+      if (command === "get_commit_file_diff") return { diff_text: ONE, digest: "d1", unchanged: false };
+      return answer(command, args, options);
+    });
+    render(
+      <Provider store={sessionStore()}>
+        <DiffView
+          filePath={A}
+          sessionId={SESSION}
+          commit={{ hash: "abc", scope: { kind: "session", sessionId: SESSION } }}
+        />
+      </Provider>,
+    );
+    await settle();
+    expect(separators().length).toBeGreaterThan(0);
+
+    expect(viewedButton()).toBeNull();
+    await pressV();
+    expect(backend.calls("set_file_viewed")).toEqual([]);
+  });
+
+  it("a renamed file of the Files list names its old path", async () => {
+    viewedBackend();
+    const answer = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command, args, options) => {
+      if (command === "get_git_status")
+        return {
+          staged: [{ path: "src/new.ts", status: "Rename", old_path: "src/old.ts" }],
+          unstaged: [],
+          untracked: [],
+        };
+      return answer(command, args, options);
+    });
+    render(
+      <Provider store={sessionStore()}>
+        <FilesChip sessionId={SESSION} ahead={0} />
+      </Provider>,
+    );
+    await settle();
+
+    const name = within(filesRow("new.ts")).getByText("new.ts");
+    await act(async () => void fireEvent.focus(name));
+    await act(async () => void fireEvent.pointerEnter(name, { pointerType: "mouse" }));
+    await act(async () => void fireEvent.mouseMove(name));
+    await settle();
+    const tip = document.querySelector("[data-slot='tooltip-content']");
+    expect(tip?.textContent).toBe("src/old.ts → src/new.ts");
   });
 });

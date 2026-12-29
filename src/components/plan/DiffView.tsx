@@ -54,7 +54,7 @@ function noChunkMessage(sections: ModelSection[]): string {
 
 interface DiffAnswer {
   diff_text: string;
-  digest?: string;
+  digest?: string | null;
   unchanged?: boolean;
 }
 
@@ -172,7 +172,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
     if (error || mark.current !== onScreen.digest) fetchDiff();
   }, [commit, loading, onScreen, mark, source, error, fetchDiff]);
 
-  const markable = !error && onScreen?.digest ? { text: onScreen.text, digest: onScreen.digest } : null;
+  const markable = !commit && !error && onScreen?.digest ? { text: onScreen.text, digest: onScreen.digest } : null;
   const pressViewed = () => {
     if (!markable) return;
     void toggleViewed({ sessionId, path: filePath, diffText: markable.text, digest: markable.digest });

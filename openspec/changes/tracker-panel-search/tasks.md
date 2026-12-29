@@ -20,5 +20,6 @@
 
 ## 5. Verification
 
+- [x] 5.0 Test (Red) and fix: "Up on the team filter stays in the Linear panel" (found in the walk)
 - [x] 5.1 `npx tsc --noEmit` and `npx vitest run`
-- [ ] 5.2 Walk in the sandbox with a fake Linear: `Ctrl+F`, the ladder, `Enter`, `Escape`, a folded group
+- [x] 5.2 Walk in the sandbox with a fake Linear: `Ctrl+F`, the ladder, `Enter`, `Escape`, a folded group

@@ -446,6 +446,12 @@ Contract:
 - Native `title` is reserved ONLY for non-hover a11y labels (e.g. an `<iframe
   title>` accessibility name) — never as a visible hover tooltip.
 
+**Rows of a long list share one tooltip.** A mounted `Tooltip` holds about 50 KB
+of heap, so ten per row in a list of 200 rows cost 100 MB and push WebKit towards
+the kernel's limit of memory maps. Put `data-tip="…"` on the element and one
+`<RowTooltip scope={rootRef} />` (`ui/row-tooltip.tsx`) in the panel root.
+Canonical: `LinearPanel.tsx`.
+
 **Exception: text inside a CodeMirror editor.** A live preview link carries its
 address in `title`, because a decoration cannot hold a React tooltip.
 

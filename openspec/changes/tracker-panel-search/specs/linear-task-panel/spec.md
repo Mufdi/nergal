@@ -42,7 +42,7 @@ The panel SHALL show a search field above the list. The list SHALL keep only the
 
 ### Requirement: Keyboard access to the search
 
-`Ctrl+F` SHALL focus the search field and select its text while the focus is in the panel, also from its filters. It SHALL NOT act while the terminal, a dialog or a floating detail has the focus. `ArrowUp` on the first row SHALL go to the field, and `ArrowUp` in the field SHALL go to the filter above. `ArrowDown` from the last filter SHALL go to the field, and `ArrowDown` in the field SHALL put the cursor on the first row. `Enter` in the field SHALL open the first row that is not a group header. `Escape` SHALL clear the text and keep the focus; with no text it SHALL return the focus to the list. The letters that act on the list SHALL type text in the field.
+`Ctrl+F` SHALL focus the search field and select its text while the focus is in the panel, also from its filters. It SHALL NOT act while the terminal, a dialog or a floating detail has the focus. `ArrowUp` on the first row SHALL go to the field, and `ArrowUp` in the field SHALL go to the filter above. `ArrowUp` on the topmost filter SHALL keep the focus there. `ArrowDown` from the last filter SHALL go to the field, and `ArrowDown` in the field SHALL put the cursor on the first row. `Enter` in the field SHALL open the first row that is not a group header. `Escape` SHALL clear the text and keep the focus; with no text it SHALL return the focus to the list. The letters that act on the list SHALL type text in the field.
 
 #### Scenario: Ctrl+F only answers in the panel
 
@@ -71,3 +71,9 @@ The panel SHALL show a search field above the list. The list SHALL keep only the
 - **THEN** the field is empty and keeps the focus
 - **WHEN** the user presses `Escape` again
 - **THEN** the panel has the focus and the field does not
+
+#### Scenario: Up on the team filter stays in the Linear panel
+
+- **GIVEN** the focus is on the team filter, the topmost step
+- **WHEN** the user presses `ArrowUp`
+- **THEN** the focus is still on the team filter

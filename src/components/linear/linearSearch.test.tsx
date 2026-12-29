@@ -231,4 +231,13 @@ describe("Keyboard access to the Linear search", () => {
     await press("Escape");
     expect(document.activeElement).toBe(root());
   });
+
+  it("keeps the focus on the team select when Up has no step above", async () => {
+    render(<button type="button">outside the panel</button>);
+    await open();
+    const team = document.querySelector<HTMLElement>("#linear-team-filter")!;
+    await focus(team);
+    await press("ArrowUp");
+    expect(document.activeElement).toBe(team);
+  });
 });

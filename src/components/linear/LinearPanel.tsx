@@ -32,6 +32,7 @@ import { focusIfPanelZone } from "@/lib/panelFocus";
 import { ROW_ACTIONS_CLASS } from "@/lib/panelRowClasses";
 import { linearHints } from "@/lib/linearHints";
 import { PanelHintFooter } from "@/components/ui/PanelHintFooter";
+import { RowTooltip } from "@/components/ui/row-tooltip";
 import { TrackerSearchField } from "@/components/tracker/TrackerSearchField";
 import { matchesSearch } from "@/lib/trackerSearch";
 import {
@@ -869,7 +870,7 @@ export function LinearPanel() {
 
   // ↑/↓ ladders between the filter selects and the list cursor. Rungs, top→bottom:
   // team select → project select (project view only) → search field → list. ↓ off
-  // the bottom select enters the search field; ↑ off the top rung is left to the Select natively.
+  // the bottom select enters the search field; ↑ on the top rung stays there.
   // (mirrors ClickUpPanel's Select handler.)
   useEffect(() => {
     if (!keyListenerActive) return;
@@ -891,11 +892,10 @@ export function LinearPanel() {
         const below = rungs[ri + 1];
         (below ?? searchRef.current)?.focus();
       } else {
-        const above = rungs[ri - 1];
-        if (!above) return;
+        // Without this the Select walks the focus out of the panel.
         e.preventDefault();
         e.stopPropagation();
-        above.focus();
+        rungs[ri - 1]?.focus();
       }
     }
     window.addEventListener("keydown", onSelectKey, true);
@@ -954,6 +954,7 @@ export function LinearPanel() {
   return (
     <TooltipProvider delay={0}>
       <div ref={rootRef} tabIndex={-1} className="flex h-full flex-col outline-none" data-focus-zone="linear">
+        <RowTooltip scope={rootRef} />
 
         {/* Header: team selector + sort pickers + filter toggles */}
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border/50 px-2 py-1.5">
@@ -1628,40 +1629,30 @@ function AssigneeAvatarSmall({ name, avatarUrl }: { name: string; avatarUrl?: st
   const [imgFailed, setImgFailed] = useState(false);
   if (avatarUrl && !imgFailed) {
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <img
-              src={avatarUrl}
-              alt={name}
-              width={14}
-              height={14}
-              onError={() => setImgFailed(true)}
-              className="size-3.5 shrink-0 rounded-full object-cover"
-            />
-          }
-        />
-        <TooltipContent side="bottom">{name}</TooltipContent>
-      </Tooltip>
+      <img
+        data-tip={name}
+        src={avatarUrl}
+        alt={name}
+        width={14}
+        height={14}
+        onError={() => setImgFailed(true)}
+        className="size-3.5 shrink-0 rounded-full object-cover"
+      />
     );
   }
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-secondary text-[7px] font-medium text-foreground/70" />
-        }
-      >
-        {name.slice(0, 2).toUpperCase()}
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{name}</TooltipContent>
-    </Tooltip>
+    <span
+      data-tip={name}
+      className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-secondary text-[7px] font-medium text-foreground/70"
+    >
+      {name.slice(0, 2).toUpperCase()}
+    </span>
   );
 }
 
 /// One row-level verb affordance (mirrors ClickUpPanel's RowAction): a
 /// span[role=button] because the row itself is a <button> (nested buttons are
-/// invalid HTML), with the delay-0 tooltip the panel already provides.
+/// invalid HTML). `RowTooltip` shows the `data-tip`.
 function RowAction({
   label,
   onClick,
@@ -1674,29 +1665,23 @@ function RowAction({
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            role="button"
-            tabIndex={-1}
-            aria-label={label}
-            onClick={(e) => {
-              e.stopPropagation();
-              onClick();
-            }}
-            className={`flex size-4 shrink-0 items-center justify-center rounded transition-colors ${
-              active
-                ? "text-primary hover:bg-secondary/60"
-                : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
-            }`}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent side="bottom" className="text-[10px]">{label}</TooltipContent>
-    </Tooltip>
+    <span
+      data-tip={label}
+      role="button"
+      tabIndex={-1}
+      aria-label={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className={`flex size-4 shrink-0 items-center justify-center rounded transition-colors ${
+        active
+          ? "text-primary hover:bg-secondary/60"
+          : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+      }`}
+    >
+      {children}
+    </span>
   );
 }
 
@@ -1861,35 +1846,28 @@ function LinearIssueRow({
 
       {/* Copyable identifier — click copies (§12); Ctrl+C on the cursor row also copies */}
       {(issue.identifier ?? issue.id) && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                role="button"
-                tabIndex={-1}
-                aria-label="Copy issue ID"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  copyIssue(issue.identifier ?? issue.id);
-                }}
-                className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/60 transition-colors hover:text-foreground"
-              />
-            }
-          >
-            {issue.identifier ?? issue.id}
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-[10px]">Copy issue ID</TooltipContent>
-        </Tooltip>
+        <span
+          data-tip="Copy issue ID"
+          role="button"
+          tabIndex={-1}
+          aria-label="Copy issue ID"
+          onClick={(e) => {
+            e.stopPropagation();
+            copyIssue(issue.identifier ?? issue.id);
+          }}
+          className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/60 transition-colors hover:text-foreground"
+        >
+          {issue.identifier ?? issue.id}
+        </span>
       )}
 
-      <Tooltip>
-        <TooltipTrigger
-          render={<span tabIndex={-1} className="min-w-0 flex-1 truncate text-left text-[11px] text-foreground/80" />}
-        >
-          {issue.title}
-        </TooltipTrigger>
-        <TooltipContent side="bottom" className="max-w-xs text-[10px]">{issue.title}</TooltipContent>
-      </Tooltip>
+      <span
+        data-tip={issue.title}
+        tabIndex={-1}
+        className="min-w-0 flex-1 truncate text-left text-[11px] text-foreground/80"
+      >
+        {issue.title}
+      </span>
 
       {/* Trailing meta: detail/attachment indicators, sub-issue progress, labels,
           estimate, due, assignee avatar. Stays visible on hover (the title
@@ -1898,25 +1876,19 @@ function LinearIssueRow({
       <span className="flex shrink-0 items-center gap-1">
         {/* Closed-out badge + un-close-out affordance */}
         {closedOut && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span
-                  role="button"
-                  tabIndex={-1}
-                  aria-label="Unmark closed out"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void handleUncloseOut();
-                  }}
-                  className="shrink-0 cursor-pointer rounded-full bg-green-500/15 px-1.5 text-[9px] font-medium text-green-400 hover:bg-red-500/15 hover:text-red-400"
-                />
-              }
-            >
-              done
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="text-[10px]">Closed out — click to unmark</TooltipContent>
-          </Tooltip>
+          <span
+            data-tip="Closed out — click to unmark"
+            role="button"
+            tabIndex={-1}
+            aria-label="Unmark closed out"
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleUncloseOut();
+            }}
+            className="shrink-0 cursor-pointer rounded-full bg-green-500/15 px-1.5 text-[9px] font-medium text-green-400 hover:bg-red-500/15 hover:text-red-400"
+          >
+            done
+          </span>
         )}
         {/* Detail indicators: description + attachment (mirror-derived) */}
         {hasDescription && (
@@ -1927,18 +1899,12 @@ function LinearIssueRow({
         )}
         {/* Sub-issue progress: N/M when this issue has children */}
         {subIssueTotal > 0 && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span className="shrink-0 text-[9px] tabular-nums text-muted-foreground/60" />
-              }
-            >
-              {subIssueDone}/{subIssueTotal}
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="text-[10px]">
-              {subIssueDone} of {subIssueTotal} sub-issues done
-            </TooltipContent>
-          </Tooltip>
+          <span
+            data-tip={`${subIssueDone} of ${subIssueTotal} sub-issues done`}
+            className="shrink-0 text-[9px] tabular-nums text-muted-foreground/60"
+          >
+            {subIssueDone}/{subIssueTotal}
+          </span>
         )}
 
         {/* Label chips (up to 2) */}
@@ -1962,16 +1928,12 @@ function LinearIssueRow({
           const label = isTshirt ? (TSHIRT[issue.estimate] ?? String(issue.estimate)) : String(issue.estimate);
           const tooltip = isTshirt ? `${label} (size)` : `${issue.estimate} points`;
           return (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <span className="flex size-3.5 shrink-0 items-center justify-center rounded bg-secondary text-[9px] font-semibold tabular-nums text-muted-foreground" />
-                }
-              >
-                {label}
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[10px]">{tooltip}</TooltipContent>
-            </Tooltip>
+            <span
+              data-tip={tooltip}
+              className="flex size-3.5 shrink-0 items-center justify-center rounded bg-secondary text-[9px] font-semibold tabular-nums text-muted-foreground"
+            >
+              {label}
+            </span>
           );
         })()}
 

@@ -532,6 +532,6 @@ describe("an open draft does not take the keyboard", () => {
     await user.keyboard(" ");
 
     expect(annotations()).toEqual([[0, "keep me"]]);
-    expect(screen.queryByText("collapsed")).toBeNull();
+    expect(screen.queryByText(/lines? hidden/)).toBeNull();
   });
 });

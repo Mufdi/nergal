@@ -44,17 +44,17 @@
 
 ## 7. PR Diff view
 
-- [ ] 7.1 Test (Red): "The PR view centres the chunk", "Copy diff in the PR viewer"
-- [ ] 7.2 Test (Red): "Copy diff covers a quoted file name", "Another pull request starts fresh", "Collapsed chunks survive a file round trip"
-- [ ] 7.3 Use the list in `PrViewer.tsx` with the separator and note slots; derive the parse from the text of the current PR; reset only on another PR, keep the collapsed chunks across files and open a file at its active chunk; delete `hunkRefs`; add `Copy diff` and `No text changes`.
-- [ ] 7.4 Run the existing PR tests, the locked guide tests included.
+- [x] 7.1 Test (Red): "The PR view centres the chunk", "Copy diff in the PR viewer"
+- [x] 7.2 Test (Red): "Copy diff covers a quoted file name", "Another pull request starts fresh", "Collapsed chunks survive a file round trip"
+- [x] 7.3 Use the list in `PrViewer.tsx` with the separator and note slots; derive the parse from the text of the current PR; reset only on another PR, keep the collapsed chunks across files and open a file at its active chunk; delete `hunkRefs`; add `Copy diff` and `No text changes`.
+- [x] 7.4 Run the existing PR tests, the locked guide tests included.
 
 ## 8. Annotations
 
-- [ ] 8.1 Test (Red): "A draft survives a long scroll", "A saved annotation keeps its place in the height", "Annotating a chunk that scrolled away"
-- [ ] 8.2 Add note items, their measured height, draft pinning and the scroll on `a`.
-- [ ] 8.3 Test (Red): "A background refresh keeps the draft", "A focused annotation control stays mounted"
-- [ ] 8.4 Keep note keys stable, pin the focused item, map active and collapsed chunks on PR refresh.
+- [x] 8.1 Test (Red): "A draft survives a long scroll", "A saved annotation keeps its place in the height", "Annotating a chunk that scrolled away"
+- [x] 8.2 Add note items, their measured height, draft pinning and the scroll on `a`.
+- [x] 8.3 Test (Red): "A background refresh keeps the draft", "A focused annotation control stays mounted"
+- [x] 8.4 Keep note keys stable, pin the focused item, map active and collapsed chunks on PR refresh.
 
 ## 9. Look: rows and header
 

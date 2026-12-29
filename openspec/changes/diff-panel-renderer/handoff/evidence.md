@@ -117,3 +117,36 @@ $ npx vite build                                         exit 0
 ```
 
 After the ruling: `npx vitest run src/components/diff` and `tsc` again, both green. No Rust file changed.
+
+## Groups 7 to 12 — Red tests (2026-12-29)
+
+17 tests, 17 fail for the missing behaviour: the PR viewer mounts no `[data-diff-row]`, there is no `Copy diff` button, no marks, no syntax spans, no header bar, no `--diff-*` variables and no guide rows from the new list. All hashes are in `.red-tests`.
+
+Names fixed for the implementation of groups 9 to 12:
+
+- `[data-diff-word]` on each marked word.
+- `[data-syntax="<keyword|string|number|comment|type|function|property|tag|operator|meta>"]` on each coloured span.
+- `[data-diff-bar]` with 5 children `[data-segment="add|remove|none"]`, and `[data-diff-folder]`, in the header.
+- `--diff-syntax-<token>`, `--diff-add`, `--diff-del`, and `--diff-{add,del}-{row,gutter,word}` as `color-mix(in srgb, var(--diff-add|--diff-del) N%, transparent)`.
+
+## Groups 7 and 8 — implementation (2026-12-29)
+
+```
+$ npx tsc --noEmit                                       exit 0
+$ npx vitest run src/components/diff src/components/git src/components/plan src/lib src/styles src/test --maxWorkers=3
+  Test Files  5 failed | 202 passed (207); Tests  7 failed | 1811 passed (1818)
+  Failed, all Red tests of groups 9 to 12: diffHeader (1), diffWordMarks (1), diffColours (3), prGuideRows (1), diffContrast (1)
+$ npx vite build                                         built
+$ git hash-object of every file in .red-tests            17 of 17 match
+```
+
+Choices beyond the plan text:
+
+- The chevron of a separator is a button when the list gets `onToggleCollapse`; the separator slot holds only the note mark.
+- `DiffNote.pinned` marks the note with the open draft. `DiffRows` knows nothing else about notes.
+- `CopyDiffButton` lives in `src/components/diff/DiffHeader.tsx` and both headers use it.
+- `typedLines` of `src/lib/prGuide.ts` ignores a trailing CR: the Diff view strips it and the guide chunks do not, so `Open in Diff` would miss on CRLF files.
+- `prBranchSession.test.tsx` asserted that no `collapsed` text shows. That marker no longer exists, so it now asserts that no `lines hidden` shows.
+- The draft field reads `event.code`.
+
+Not verified (happy-dom has no layout): the "fully in view" check of `a` against a real measured note, focus and caret while the list scrolls, and `Esc` and `Ctrl+Enter` by `event.code` in WebKitGTK. All are in the walk of task 13.5.

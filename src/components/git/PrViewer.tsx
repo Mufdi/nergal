@@ -62,10 +62,13 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { PulseDots } from "@/components/ui/PulseDots";
 import { ShortcutKbd } from "@/components/ui/ShortcutKbd";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
-import { diffFiles, fileLineCounts, parsePrDiff, type DiffLine, type Hunk } from "@/lib/prDiff";
+import { diffFiles, fileLineCounts } from "@/lib/prDiff";
+import { buildDiffModel, mapChunks, type DiffChunk, type DiffModel } from "@/lib/diffModel";
+import { DiffRows, type DiffNote, type DiffRowsHandle } from "@/components/diff/DiffRows";
+import { CopyDiffButton } from "@/components/diff/DiffHeader";
+import { PrDraftNote, PrSavedNote } from "@/components/git/PrNotes";
 import { fetchPrDiff } from "@/lib/prDiffFetch";
 import { isEarlierGuide, locateChunk } from "@/lib/prGuide";
-import { PrDiffRow } from "@/components/git/PrDiffRow";
 import { PrGuide } from "@/components/git/PrGuide";
 import {
   prGuideErrorMapAtom,
@@ -92,6 +95,29 @@ interface PrTabData {
   updatedAt: string;
 }
 
+interface ShownPr {
+  prKey: string;
+  text: string;
+  model: DiffModel;
+  active: number;
+  collapsed: Set<number>;
+}
+
+function nextShown(previous: ShownPr | null, prKey: string, text: string, model: DiffModel): ShownPr {
+  if (previous?.prKey !== prKey) return { prKey, text, model, active: 0, collapsed: new Set() };
+  // Another read of the same text keeps the model, so the list does not take it for a refresh.
+  if (previous.text === text) return previous;
+  const mapped = mapChunks(previous.model.chunks, model.chunks, previous.active, previous.collapsed);
+  return { prKey, text, model, ...mapped };
+}
+
+const NO_CHUNKS: DiffChunk[] = [];
+const NOTHING_COLLAPSED: ReadonlySet<number> = new Set();
+// At text size 100: the padding of a saved note and one line of its text; the whole draft.
+const NOTE_PADDING = 12;
+const NOTE_LINE = 18;
+const DRAFT_HEIGHT = 110;
+
 interface PrViewerProps {
   data: PrTabData;
   /// Gates the keyboard listener. Pass `false` while the viewer is mounted
@@ -114,14 +140,10 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   const pickerKeys = shortcutKeys("toggle-file-picker");
   const { workspaceId, prNumber, title, state, url, baseRefName, headRefName } = data;
 
-  const [hunks, setHunks] = useState<Hunk[]>([]);
-  const [lines, setLines] = useState<DiffLine[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [shown, setShown] = useState<ShownPr | null>(null);
   const [error, setError] = useState<string | null>(null);
   const prDiffCacheMap = useAtomValue(prDiffCacheMapAtom);
   const setPrDiffCacheMap = useSetAtom(prDiffCacheMapAtom);
-  const [activeHunk, setActiveHunk] = useState(0);
-  const [collapsedHunks, setCollapsedHunks] = useState<Set<number>>(new Set());
   const [checks, setChecks] = useState<PrChecks | null>(null);
   const [merging, setMerging] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -164,7 +186,8 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
 
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const hunkRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const listRef = useRef<DiffRowsHandle>(null);
+  const scrolledSourceRef = useRef<string | null>(null);
   const annotationInputRef = useRef<HTMLTextAreaElement>(null);
   const stateRef = useRef(state);
   const mergingRef = useRef(false);
@@ -231,11 +254,9 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   }, [owningSessionId, prKey, refreshGitInfo]);
 
   /// Fetch + parse the PR diff. Cache the raw text by `${workspaceId}:${prNumber}`
-  /// so flipping back to a recently-viewed PR is instant. The parse step
-  /// runs each time (it's local and cheap relative to the network call,
-  /// and avoids holding both raw + parsed forms in the cache).
-  const fetchDiff = useCallback((opts: { background?: boolean } = {}) => {
-    if (!opts.background) setLoading(true);
+  /// so flipping back to a recently-viewed PR is instant. The parsed form is
+  /// held only by the viewer, never by the cache.
+  const fetchDiff = useCallback(() => {
     setError(null);
     const fresh = capture();
     fetchPrDiff(workspaceId, prNumber)
@@ -247,37 +268,46 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           withBoundedEntry(prev, cacheKey, { text, fetchedAt: Date.now() }, PR_DIFF_CACHE_MAX),
         );
         if (!fresh()) return;
-        const parsed = parsePrDiff(text);
-        setLines(parsed.lines);
-        setHunks(parsed.hunks);
+        const model = buildDiffModel(text);
+        setShown((previous) => nextShown(previous, prKey, text, model));
       })
       .catch((err: unknown) => {
         if (fresh()) setError(String(err));
-      })
-      .finally(() => {
-        if (fresh()) setLoading(false);
       });
-  }, [workspaceId, prNumber, setPrDiffCacheMap, capture]);
+  }, [workspaceId, prNumber, prKey, setPrDiffCacheMap, capture]);
+
+  // The diff of another PR is never shown under this one, not even while it loads.
+  const current = shown?.prKey === prKey ? shown : null;
+  const hunks = current?.model.chunks ?? NO_CHUNKS;
+  const collapsedHunks = current?.collapsed ?? NOTHING_COLLAPSED;
 
   const prFiles = useMemo(() => diffFiles(hunks), [hunks]);
 
   /// +/- counts per file, derived once from the parsed lines so the picker
   /// can show "M src/foo.ts +12 -3" badges without re-walking on every key.
-  const fileStats = useMemo(() => fileLineCounts(lines), [lines]);
+  const fileStats = useMemo(() => fileLineCounts(hunks.flatMap((h) => h.body)), [hunks]);
 
-  const visibleHunks = useMemo<Hunk[]>(
+  const visibleHunks = useMemo<DiffChunk[]>(
     () => (selectedFile ? hunks.filter((h) => h.filePath === selectedFile) : []),
     [hunks, selectedFile],
   );
+  // Without a file name, as with a quoted name that comes first, every chunk shows.
+  const listChunks = selectedFile ? visibleHunks : hunks;
+  const source = JSON.stringify([workspaceId, prNumber, selectedFile]);
 
-  // Snap activeHunk into visibleHunks whenever the file changes so j/k starts
-  // from the top of the new file's diff.
+  const selectChunk = useCallback((index: number) => {
+    setShown((previous) => previous && { ...previous, active: index });
+  }, []);
+
+  // Another file starts at its first chunk, unless the active one is already in it.
+  const storedActive = current?.active ?? 0;
+  const activeHunk = visibleHunks.some((h) => h.index === storedActive)
+    ? storedActive
+    : (visibleHunks[0]?.index ?? storedActive);
+
   useEffect(() => {
-    if (visibleHunks.length === 0) return;
-    if (!visibleHunks.find((h) => h.index === activeHunk)) {
-      setActiveHunk(visibleHunks[0].index);
-    }
-  }, [visibleHunks, activeHunk]);
+    if (activeHunk !== storedActive) selectChunk(activeHunk);
+  }, [activeHunk, storedActive, selectChunk]);
 
   // Default-select the first file when the diff loads and nothing is picked.
   // Skipped if the atom already remembers a previous selection — closing and
@@ -319,12 +349,12 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   useEffect(() => {
     const cacheKey = `${workspaceId}:${prNumber}`;
     const cached = prDiffCacheMap[cacheKey];
+    setError(null);
     if (cached) {
-      const parsed = parsePrDiff(cached.text);
-      setLines(parsed.lines);
-      setHunks(parsed.hunks);
+      const model = buildDiffModel(cached.text);
+      setShown((previous) => nextShown(previous, prKey, cached.text, model));
       const fresh = Date.now() - cached.fetchedAt < PR_DIFF_TTL_MS;
-      if (!fresh) fetchDiff({ background: true });
+      if (!fresh) fetchDiff();
     } else {
       fetchDiff();
     }
@@ -335,36 +365,31 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   }, [workspaceId, prNumber, fetchDiff, fetchChecks]);
 
   const navigateHunk = useCallback((direction: -1 | 1) => {
-    setActiveHunk((prev) => {
-      const visible = visibleHunks;
-      if (visible.length === 0) return prev;
-      const idx = visible.findIndex((h) => h.index === prev);
-      const nextIdx = idx === -1
-        ? 0
-        : Math.max(0, Math.min(visible.length - 1, idx + direction));
-      const next = visible[nextIdx]?.index ?? prev;
-      if (next === prev) return prev;
-      const el = hunkRefs.current.get(next);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
-      return next;
-    });
-  }, [visibleHunks]);
+    const idx = visibleHunks.findIndex((h) => h.index === activeHunk);
+    const next = visibleHunks[Math.max(0, Math.min(visibleHunks.length - 1, idx + direction))];
+    if (!next || next.index === activeHunk) return;
+    selectChunk(next.index);
+    listRef.current?.scrollToChunk(next.index, "center");
+  }, [visibleHunks, activeHunk, selectChunk]);
 
   const toggleCollapse = useCallback((index: number) => {
-    setCollapsedHunks((prev) => {
-      const next = new Set(prev);
-      if (next.has(index)) next.delete(index);
-      else next.add(index);
-      return next;
+    setShown((previous) => {
+      if (!previous) return previous;
+      const collapsed = new Set(previous.collapsed);
+      if (!collapsed.delete(index)) collapsed.add(index);
+      return { ...previous, collapsed };
     });
   }, []);
 
-  function setDraft(next: PrDraft | undefined) {
+  const setDraft = useCallback((next: PrDraft | undefined) => {
     appStore.set(prDraftMapAtom, (prev) => ({ ...prev, [prKey]: next }));
-  }
+  }, [prKey]);
 
   function focusDraft() {
-    requestAnimationFrame(() => annotationInputRef.current?.focus());
+    requestAnimationFrame(() => {
+      listRef.current?.revealNote(activeHunk);
+      annotationInputRef.current?.focus();
+    });
   }
 
   function startAnnotating() {
@@ -379,12 +404,12 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     focusDraft();
   }
 
-  function cancelAnnotating() {
+  const cancelAnnotating = useCallback(() => {
     setDraft(undefined);
     requestAnimationFrame(() => scrollRef.current?.focus());
-  }
+  }, [setDraft]);
 
-  function storeAnnotation({ hunkIndex, text }: PrDraft) {
+  const storeAnnotation = useCallback(({ hunkIndex, text }: PrDraft) => {
     const trimmed = text.trim();
     setAnnotationsMap((prev) => {
       const list = prev[annotationsKey] ?? [];
@@ -399,21 +424,55 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
       };
       return { ...prev, [annotationsKey]: [...filtered, newAnn] };
     });
-  }
+  }, [annotationsKey, setAnnotationsMap]);
 
-  function saveAnnotation() {
+  const saveAnnotation = useCallback(() => {
     const open = appStore.get(prDraftMapAtom)[prKey];
     if (!open) return;
     storeAnnotation(open);
     cancelAnnotating();
-  }
+  }, [prKey, storeAnnotation, cancelAnnotating]);
 
-  function deleteAnnotation(id: string) {
+  const deleteAnnotation = useCallback((id: string) => {
     setAnnotationsMap((prev) => {
       const list = prev[annotationsKey] ?? [];
       return { ...prev, [annotationsKey]: list.filter((a) => a.id !== id) };
     });
-  }
+  }, [annotationsKey, setAnnotationsMap]);
+
+  const draftHunk = draft?.hunkIndex;
+  const noteFor = useCallback((chunk: DiffChunk): DiffNote | null => {
+    const hunkIndex = chunk.index;
+    if (draftHunk === hunkIndex) {
+      return {
+        height: DRAFT_HEIGHT,
+        pinned: true,
+        node: (
+          <PrDraftNote
+            prKey={prKey}
+            inputRef={annotationInputRef}
+            onChange={(text) => setDraft({ hunkIndex, text })}
+            onSave={saveAnnotation}
+            onCancel={cancelAnnotating}
+          />
+        ),
+      };
+    }
+    const annotation = annotations.find((a) => a.hunkIndex === hunkIndex);
+    if (!annotation) return null;
+    return {
+      height: NOTE_PADDING + NOTE_LINE * annotation.text.split("\n").length,
+      node: <PrSavedNote annotation={annotation} onDelete={deleteAnnotation} />,
+    };
+  }, [draftHunk, annotations, prKey, setDraft, saveAnnotation, cancelAnnotating, deleteAnnotation]);
+
+  const noteMark = useCallback(
+    (chunk: DiffChunk) =>
+      annotations.some((a) => a.hunkIndex === chunk.index) ? (
+        <MessageSquare size={10} className="ml-auto shrink-0 text-amber-400" />
+      ) : null,
+    [annotations],
+  );
 
   function clearAllAnnotations() {
     setAnnotationsMap((prev) => {
@@ -544,16 +603,26 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     const target = locateChunk(guideEntry.guide.hunks, chunk, hunks);
     if (!target) return;
     setSelectedFile(target.filePath);
-    setActiveHunk(target.index);
+    selectChunk(target.index);
   }
 
-  // The rows of the Diff view are mounted only after the view changes.
   useEffect(() => {
     if (shownViewRef.current === view) return;
     shownViewRef.current = view;
     if (view === "guide") setPickerOpen(false);
-    else hunkRefs.current.get(activeHunk)?.scrollIntoView({ block: "center" });
-  }, [view, activeHunk]);
+  }, [view]);
+
+  // The list starts at the top when it mounts and for another file, wherever the active chunk is.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) {
+      scrolledSourceRef.current = null;
+      return;
+    }
+    if (scrolledSourceRef.current === source) return;
+    scrolledSourceRef.current = source;
+    list.scrollToChunk(activeHunk, "center");
+  });
 
   // A removed control leaves the focus on the body, where the panel's keys no longer reach.
   useLayoutEffect(() => {
@@ -728,7 +797,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
 
   // Steal focus when the panel zone wrapper gets focused (Alt+Left/Right).
   useEffect(() => {
-    const el = scrollRef.current;
+    const el = containerRef.current;
     if (!el) return;
     const panel = el.closest("[data-focus-zone='panel']") as HTMLElement | null;
     if (!panel) return;
@@ -747,6 +816,10 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
       containerRef.current?.focus();
     }
   }, [isActive, prNumber]);
+
+  const shownFiles = new Set(listChunks.map((chunk) => chunk.ownFile));
+  const copied = current?.model.sections.filter((section) => shownFiles.has(section.ownFile)) ?? [];
+  const listShown = !inGuide && !error && hunks.length > 0;
 
   return (
     <div
@@ -899,163 +972,72 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
                 </button>
               </span>
             )}
+            {copied.length > 0 && (
+              <span className={`flex shrink-0 ${visibleHunks.length > 0 ? "" : "ml-auto"}`}>
+                <CopyDiffButton sections={copied} />
+              </span>
+            )}
           </div>
         )}
       </div>
 
       {/* Body */}
-      <div
-        ref={scrollRef}
-        className="relative flex-1 overflow-y-auto outline-none"
-        tabIndex={-1}
-        data-scrollable
-      >
-        {inGuide ? (
-          <PrGuide
-            prKey={prKey}
-            workspaceId={workspaceId}
-            prNumber={prNumber}
-            entry={guideEntry}
-            running={guideRunning}
-            error={guideError}
-            earlier={guideEarlier}
-            onOpenInDiff={openInDiff}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {listShown ? (
+          <DiffRows
+            ref={listRef}
+            scrollRef={scrollRef}
+            label={`PR #${prNumber} diff for ${selectedFile ?? ""}`}
+            source={source}
+            chunks={listChunks}
+            split={false}
+            activeChunk={activeHunk}
+            collapsed={collapsedHunks}
+            activeView={isActive && listenerActive}
+            onSelectChunk={selectChunk}
+            onToggleCollapse={toggleCollapse}
+            separatorSlot={noteMark}
+            note={noteFor}
           />
-        ) : loading && lines.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 px-6">
-            <ProgressBar className="max-w-32" />
-            <span className="text-[11px] text-muted-foreground">Loading PR #{prNumber}…</span>
-          </div>
-        ) : error ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 px-4">
-            <AlertTriangle size={20} className="text-red-400" />
-            <span className="text-[11px] text-red-400 text-center">{error}</span>
-            <button
-              onClick={() => fetchDiff()}
-              className="mt-2 rounded bg-secondary px-3 py-1 text-[10px] text-foreground hover:bg-secondary/70"
-            >
-              Retry
-            </button>
-          </div>
-        ) : lines.length === 0 ? (
-          <div className="flex h-full items-center justify-center">
-            <span className="text-[11px] text-muted-foreground">No diff content</span>
-          </div>
         ) : (
-          <div className="font-mono text-[11px] leading-[18px]" role="region" aria-label={`PR #${prNumber} diff for ${selectedFile ?? ""}`}>
-            {lines.map((line, i) => {
-              // File boundary rows are no longer rendered — the file name is
-              // shown in the header bar now. Skip non-selected files entirely
-              // so the renderer only walks the active file's lines.
-              if (line.type === "file") return null;
-              if (selectedFile && line.filePath !== selectedFile) return null;
-
-              if (line.type !== "header" && line.hunkIndex >= 0 && collapsedHunks.has(line.hunkIndex)) {
-                return null;
-              }
-
-              if (line.type === "header") {
-                const isActive = line.hunkIndex === activeHunk;
-                const isCollapsed = collapsedHunks.has(line.hunkIndex);
-                const annotation = annotations.find((a) => a.hunkIndex === line.hunkIndex);
-                return (
-                  <div key={i}>
-                    <div
-                      ref={(el) => { if (el) hunkRefs.current.set(line.hunkIndex, el); }}
-                      onClick={() => setActiveHunk(line.hunkIndex)}
-                      style={{ scrollMarginTop: "8px" }}
-                      className={`flex cursor-pointer items-center gap-1 border-t px-2 py-0.5 transition-colors ${
-                        isActive
-                          ? "border-t-blue-500/40 border-l-2 border-l-blue-500 bg-blue-500/15"
-                          : "border-t-border/30 bg-secondary/30 hover:bg-secondary/50"
-                      }`}
-                    >
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleCollapse(line.hunkIndex);
-                                (e.currentTarget as HTMLElement).blur();
-                              }}
-                              className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/70 hover:bg-secondary"
-                            />
-                          }
-                        >
-                          <ChevronRight size={10} className={`transition-transform ${isCollapsed ? "" : "rotate-90"}`} />
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom" className="text-[10px]">{isCollapsed ? "Expand (Space)" : "Collapse (Space)"}</TooltipContent>
-                      </Tooltip>
-                      <span className={`text-[10px] truncate ${isActive ? "text-blue-400" : "text-muted-foreground"}`}>
-                        {line.content}
-                      </span>
-                      {isCollapsed && (
-                        <span className="text-[10px] text-muted-foreground/50">
-                          collapsed
-                        </span>
-                      )}
-                      {annotation && (
-                        <MessageSquare size={10} className="ml-auto shrink-0 text-amber-400" />
-                      )}
-                    </div>
-                    {annotation && draft?.hunkIndex !== line.hunkIndex && (
-                      <div className="flex items-start gap-2 border-l-2 border-amber-500/60 bg-amber-500/5 px-3 py-1.5">
-                        <MessageSquare size={11} className="mt-0.5 shrink-0 text-amber-400" />
-                        <span className="flex-1 whitespace-pre-wrap text-[11px] text-foreground/90 font-sans">
-                          {annotation.text}
-                        </span>
-                        <button
-                          onClick={() => deleteAnnotation(annotation.id)}
-                          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-red-400"
-                          aria-label="Delete annotation"
-                        >
-                          <Trash2 size={10} />
-                        </button>
-                      </div>
-                    )}
-                    {draft?.hunkIndex === line.hunkIndex && (
-                      <div data-pr-draft className="flex flex-col gap-1 border-l-2 border-amber-500/60 bg-amber-500/5 px-3 py-2">
-                        <textarea
-                          ref={annotationInputRef}
-                          value={draft.text}
-                          onChange={(e) => setDraft({ hunkIndex: line.hunkIndex, text: e.target.value })}
-                          onKeyDown={(e) => {
-                            if (e.key === "Escape") {
-                              e.preventDefault();
-                              cancelAnnotating();
-                            } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                              e.preventDefault();
-                              saveAnnotation();
-                            }
-                          }}
-                          placeholder="What should change in this chunk? (e.g. use Set instead of Array)"
-                          rows={3}
-                          className="w-full resize-none rounded bg-card border border-border/50 px-2 py-1 text-[11px] text-foreground/90 outline-none focus:border-amber-500/50 font-sans"
-                        />
-                        <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                          <button
-                            onClick={saveAnnotation}
-                            className="flex h-6 items-center gap-1 rounded bg-amber-500/20 px-2 text-amber-300 hover:bg-amber-500/30"
-                          >
-                            Save <Kbd keys="ctrl+enter" />
-                          </button>
-                          <button
-                            onClick={cancelAnnotating}
-                            className="flex h-6 items-center gap-1 rounded text-muted-foreground hover:bg-secondary"
-                          >
-                            <X size={10} /> Esc
-                          </button>
-                          <span className="ml-auto">Empty + save = delete</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-
-              return <PrDiffRow key={i} line={line} />;
-            })}
+          <div
+            ref={scrollRef}
+            className="min-h-0 flex-1 overflow-y-auto outline-none"
+            tabIndex={-1}
+            data-scrollable
+          >
+            {inGuide ? (
+              <PrGuide
+                prKey={prKey}
+                workspaceId={workspaceId}
+                prNumber={prNumber}
+                entry={guideEntry}
+                running={guideRunning}
+                error={guideError}
+                earlier={guideEarlier}
+                onOpenInDiff={openInDiff}
+              />
+            ) : error ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 px-4">
+                <AlertTriangle size={20} className="text-red-400" />
+                <span className="text-[11px] text-red-400 text-center">{error}</span>
+                <button
+                  onClick={() => fetchDiff()}
+                  className="mt-2 rounded bg-secondary px-3 py-1 text-[10px] text-foreground hover:bg-secondary/70"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : !current ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 px-6">
+                <ProgressBar className="max-w-32" />
+                <span className="text-[11px] text-muted-foreground">Loading PR #{prNumber}…</span>
+              </div>
+            ) : (
+              <div className="flex h-full items-center justify-center">
+                <span className="text-[11px] text-muted-foreground">No text changes</span>
+              </div>
+            )}
           </div>
         )}
 

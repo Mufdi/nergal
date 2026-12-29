@@ -113,7 +113,7 @@ Save and `Esc`: the scroller, as today. Delete button, or a draft whose chunk di
 | add / remove base | `#22c55e` `#ef4444` | `#16a34a` `#dc2626` |
 | row / gutter / word alpha | 10% 16% 20% | 9% 15% 14% |
 
-Code text is `--foreground` 88% over `--card`. Line numbers are `--foreground` 62% on context and 70% on changed rows (62% gives 3.46:1 on a light removed gutter). The added word alpha is 13% in `v9-dracula` (4.60:1, was 4.03) and 15% in `v10-monokai` (about 4.7:1, was 4.24). `--diff-add-word` and `--diff-del-word` are therefore separate. The active separator uses `--primary`. The empty split cell has a diagonal pattern in `--border`.
+Code text is `--foreground` 88% over `--card`. Line numbers are `--foreground` 62% on context and 70% on changed rows (62% gives 3.46:1 on a light removed gutter). The added word alpha is 13% in `v9-dracula` (4.60:1, was 4.03) and 15% in `v10-monokai` (about 4.7:1, was 4.24). `--diff-add-word` and `--diff-del-word` are therefore separate. `v11-tokyo-night` overrides `--diff-add-gutter` to 13%: with 16% its line numbers reach 4.34:1, with 13% 4.55:1. The active separator uses `--primary`. The empty split cell has a diagonal pattern in `--border`.
 
 ## Execution order
 

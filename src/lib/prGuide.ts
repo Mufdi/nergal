@@ -116,7 +116,8 @@ function typedLines(hunk: Hunk): string {
   while (lines.length > 0 && lines[lines.length - 1].type === "context" && lines[lines.length - 1].content === "") {
     lines.pop();
   }
-  return lines.map((l) => `${l.type}:${l.content}`).join("\n");
+  // Only the Diff view strips the CR of a CRLF line.
+  return lines.map((l) => `${l.type}:${l.content.replace(/\r$/, "")}`).join("\n");
 }
 
 /// Finds a guide chunk in another diff of the same pull request, by file and typed lines. A chunk

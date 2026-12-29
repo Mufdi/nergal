@@ -14,6 +14,7 @@ import {
 import { flushSync } from "react-dom";
 import { useAtomValue } from "jotai";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DiffRow } from "@/components/diff/DiffRow";
 import { diffMetrics, diffProbe, type DiffViewport } from "@/components/diff/diffMetrics";
 import { itemKeyAt } from "@/components/diff/diffSelection";
@@ -37,12 +38,16 @@ import { panelTextScaleAtom } from "@/stores/textSizeAtoms";
 
 export interface DiffRowsHandle {
   scrollToChunk: (chunk: number, align?: "start" | "center") => void;
+  /// Scrolls the chunk to the top unless its whole note is already in view.
+  revealNote: (chunk: number) => void;
 }
 
 export interface DiffNote {
   /// Computed height at text size 100.
   height: number;
   node: ReactNode;
+  /// Stays mounted out of view, so that typed text, focus and caret survive.
+  pinned?: boolean;
 }
 
 interface DiffRowsProps {
@@ -59,6 +64,8 @@ interface DiffRowsProps {
   /// True for the one diff view that answers keys and copy.
   activeView: boolean;
   onSelectChunk: (chunk: number) => void;
+  /// Makes the chevron of a separator a button.
+  onToggleCollapse?: (chunk: number) => void;
   /// Both slots have to be stable, or every block renders again.
   separatorSlot?: (chunk: DiffChunk) => ReactNode;
   note?: (chunk: DiffChunk) => DiffNote | null;
@@ -81,9 +88,36 @@ interface SeparatorProps {
   collapsed: boolean;
   onSelect: (chunk: number) => void;
   slot?: (chunk: DiffChunk) => ReactNode;
+  onToggle?: (chunk: number) => void;
 }
 
-function Separator({ chunk, active, collapsed, onSelect, slot }: SeparatorProps) {
+function CollapseButton({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={collapsed ? "Expand chunk" : "Collapse chunk"}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle();
+              e.currentTarget.blur();
+            }}
+            className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/70 hover:bg-secondary"
+          />
+        }
+      >
+        <ChevronRight size={10} className={`transition-transform ${collapsed ? "" : "rotate-90"}`} />
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="text-[10px]">
+        {collapsed ? "Expand (Space)" : "Collapse (Space)"}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function Separator({ chunk, active, collapsed, onSelect, slot, onToggle }: SeparatorProps) {
   return (
     <div
       data-diff-row="separator"
@@ -97,10 +131,13 @@ function Separator({ chunk, active, collapsed, onSelect, slot }: SeparatorProps)
           : "border-t-border/30 bg-secondary/30 hover:bg-secondary/50"
       }`}
     >
-      {collapsed
-        ? <ChevronRight size={10} className="shrink-0 text-muted-foreground/60" />
-        : <ChevronLeft size={10} className="shrink-0 text-muted-foreground/40" />
-      }
+      {onToggle ? (
+        <CollapseButton collapsed={collapsed} onToggle={() => onToggle(chunk.index)} />
+      ) : collapsed ? (
+        <ChevronRight size={10} className="shrink-0 text-muted-foreground/60" />
+      ) : (
+        <ChevronLeft size={10} className="shrink-0 text-muted-foreground/40" />
+      )}
       <span className={`truncate text-[10px] ${active ? "text-blue-400" : "text-muted-foreground"}`}>
         {chunkTitle(chunk)}
       </span>
@@ -124,9 +161,16 @@ interface BlockProps {
   active: boolean;
   onSelectChunk: (chunk: number) => void;
   separatorSlot?: (chunk: DiffChunk) => ReactNode;
+  onToggleCollapse?: (chunk: number) => void;
 }
 
-const Block = memo(function Block({ item, active, onSelectChunk, separatorSlot }: BlockProps) {
+const Block = memo(function Block({
+  item,
+  active,
+  onSelectChunk,
+  separatorSlot,
+  onToggleCollapse,
+}: BlockProps) {
   diffProbe.blockRendered(item.key);
   return (
     <div data-diff-item={item.key}>
@@ -139,6 +183,7 @@ const Block = memo(function Block({ item, active, onSelectChunk, separatorSlot }
             collapsed={item.collapsed}
             onSelect={onSelectChunk}
             slot={separatorSlot}
+            onToggle={onToggleCollapse}
           />
         ) : (
           <DiffRow key={i} row={row} />
@@ -159,6 +204,7 @@ export function DiffRows({
   collapsed,
   activeView,
   onSelectChunk,
+  onToggleCollapse,
   separatorSlot,
   note,
 }: DiffRowsProps) {
@@ -166,6 +212,10 @@ export function DiffRows({
   const items = useMemo(
     () => buildItems(chunks, split, collapsed, note && ((chunk) => note(chunk)?.height ?? null)),
     [chunks, split, collapsed, note],
+  );
+  const pinnedNotes = useMemo(
+    () => items.flatMap((item, i) => (item.kind === "note" && note?.(item.chunk)?.pinned ? [i] : [])),
+    [items, note],
   );
   const longestLine = useMemo(
     () =>
@@ -216,13 +266,13 @@ export function DiffRows({
   // A view that grows with its content reports the whole diff as its height.
   const rangeHeight = Math.min(view.height || window.innerHeight, window.innerHeight);
 
-  // Rows that hold an end of the selection stay mounted, or the browser drops the selection.
+  // Unmounting the rows of a selection end or of the focused element would drop them.
   function rangeAt(top: number): number[] {
-    const range = new Set(visibleItems(table, top, rangeHeight));
+    const range = new Set([...visibleItems(table, top, rangeHeight), ...pinnedNotes]);
     const content = contentRef.current;
-    const selection = window.getSelection();
-    if (content && selection) {
-      for (const node of [selection.anchorNode, selection.focusNode]) {
+    if (content) {
+      const selection = window.getSelection();
+      for (const node of [selection?.anchorNode, selection?.focusNode, document.activeElement]) {
         const key = itemKeyAt(content, node);
         const at = key === null ? -1 : table.items.findIndex((item) => item.key === key);
         if (at >= 0) range.add(at);
@@ -230,7 +280,8 @@ export function DiffRows({
     }
     return [...range].sort((a, b) => a - b);
   }
-  const mounted = rangeAt(view.top);
+  // Not `view.top`: a scroll that mounts nothing new leaves it behind, and the pins can change.
+  const mounted = rangeAt(topRef.current);
 
   const moveTo = useCallback(
     (top: number) => {
@@ -277,19 +328,41 @@ export function DiffRows({
     moveTo(clampTop(top, table.total, diffMetrics.viewport(el).height));
   }, [table, chunks, source, moveTo, scrollRef]);
 
+  // A request can arrive before the view has a size, for instance right after it mounts.
+  const pendingRef = useRef<{ chunk: number; align: "start" | "center" } | null>(null);
+  const scrollToChunk = useCallback(
+    (chunk: number, align: "start" | "center" = "start") => {
+      const el = scrollRef.current;
+      const separator = separatorTop(table, chunk);
+      if (!el || separator === null) return;
+      const { height } = diffMetrics.viewport(el);
+      pendingRef.current = height === 0 ? { chunk, align } : null;
+      if (height === 0) return;
+      const centring = align === "center" ? (height - SEPARATOR_HEIGHT * table.scale) / 2 : 0;
+      moveTo(clampTop(separator - centring, table.total, height));
+    },
+    [table, moveTo, scrollRef],
+  );
+
+  useLayoutEffect(() => {
+    const pending = pendingRef.current;
+    if (pending && view.height) scrollToChunk(pending.chunk, pending.align);
+  }, [view.height, scrollToChunk]);
+
   useImperativeHandle(
     ref,
     () => ({
-      scrollToChunk(chunk, align = "start") {
+      scrollToChunk,
+      revealNote(chunk) {
         const el = scrollRef.current;
-        const separator = separatorTop(table, chunk);
-        if (!el || separator === null) return;
+        const at = table.items.findIndex((item) => item.kind === "note" && item.chunk.index === chunk);
+        if (!el || at < 0) return;
         const { height } = diffMetrics.viewport(el);
-        const centring = align === "center" ? (height - SEPARATOR_HEIGHT * table.scale) / 2 : 0;
-        moveTo(clampTop(separator - centring, table.total, height));
+        if (table.offsets[at] >= el.scrollTop && table.offsets[at + 1] <= el.scrollTop + height) return;
+        scrollToChunk(chunk);
       },
     }),
-    [table, moveTo, scrollRef],
+    [table, scrollToChunk, scrollRef],
   );
 
   function handleScroll() {
@@ -318,6 +391,7 @@ export function DiffRows({
           active={item.rows[0].kind === "separator" && item.chunk.index === activeChunk}
           onSelectChunk={onSelectChunk}
           separatorSlot={separatorSlot}
+          onToggleCollapse={onToggleCollapse}
         />
       ) : (
         <div key={item.key} data-diff-item={item.key} className="sticky left-0 w-[var(--diff-view-width)]">

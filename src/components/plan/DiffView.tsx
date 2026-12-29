@@ -2,16 +2,16 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { focusIfPanelZone } from "@/lib/panelFocus";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { DiffRows, type DiffRowsHandle } from "@/components/diff/DiffRows";
+import { CopyDiffButton } from "@/components/diff/DiffHeader";
 import { buildDiffModel, mapChunks, type DiffModel, type ModelSection } from "@/lib/diffModel";
 import type { NoChunkReason } from "@/lib/prDiff";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtomValue } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
 import { activeSessionFilesAtom } from "@/stores/files";
 import { zenModeAtom, zenActiveZoneAtom, prZenAtom, type CommitScope } from "@/stores/zenMode";
 import { conflictsZenOpenAtom } from "@/stores/conflict";
 import { filePickerOpenAtom } from "@/stores/rightPanel";
-import { toastsAtom } from "@/stores/toast";
-import { ChevronUp, ChevronDown, ChevronRight, ChevronLeft, Copy, Maximize2 } from "lucide-react";
+import { ChevronUp, ChevronDown, ChevronRight, ChevronLeft, Maximize2 } from "lucide-react";
 import {
   Tooltip,
   TooltipTrigger,
@@ -90,7 +90,6 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const files = useAtomValue(activeSessionFilesAtom);
-  const setToasts = useSetAtom(toastsAtom);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<DiffRowsHandle>(null);
   const requestRef = useRef(0);
@@ -272,13 +271,6 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
   const removes = changed.filter((l) => l.type === "remove").length;
   const relPath = relativePath(filePath);
 
-  function copyDiff() {
-    const text = copied.map((section) => section.text).join("");
-    void invoke("terminal_clipboard_write", { text })
-      .then(() => setToasts({ message: "Diff copied", type: "success", skipHistory: true }))
-      .catch(() => setToasts({ message: "Copy failed", type: "error", skipHistory: true }));
-  }
-
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {/* File header + hunk navigation */}
@@ -367,22 +359,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
               </Tooltip>
             </div>
           )}
-          {copied.length > 0 && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    onClick={copyDiff}
-                    className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
-                    aria-label="Copy diff"
-                  />
-                }
-              >
-                <Copy size={11} />
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[10px]">Copy diff</TooltipContent>
-            </Tooltip>
-          )}
+          {copied.length > 0 && <CopyDiffButton sections={copied} />}
           {onOpenZen && (
             <Tooltip>
               <TooltipTrigger

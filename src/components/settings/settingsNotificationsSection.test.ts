@@ -39,3 +39,13 @@ describe("settings notifications section", () => {
     expect(panelSrc).toContain("lets a program running in any shell notify");
   });
 });
+
+it("The AI menu holds the agent and model sections", () => {
+  expect(SETTINGS_CATEGORIES.map((c) => c.label)).toEqual(["Environment", "Interface", "AI", "Integrations", "About"]);
+  expect(SETTINGS_CATEGORIES.find((c) => c.id === "ai")?.sections.map((s) => s.label)).toEqual([
+    "Agents",
+    "AI model",
+    "Agent control",
+    "MCP",
+  ]);
+});

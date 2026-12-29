@@ -480,7 +480,7 @@ own bubble handler otherwise, so the field can't intercept it without this.
 
 A focused panel/surface exposes its actions as **single bare letters** (no
 modifier) that act on the current item, scoped to that zone so they don't fire
-globally. Precedents: ConflictsPanel (`O`/`T`), PrViewer (`A`, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated; in the Guide view `A` is off, `j`/`k` follow the reading order of the guide and `Ctrl+←/→` move between its sections), PR list (`O` open a session on the branch of the row),
+globally. Precedents: ConflictsPanel (`O`/`T`), PrViewer (`A`, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated; `G` also works while its file picker is open; in the Guide view `A` is off, `j`/`k` follow the reading order of the guide and `Ctrl+←/→` move between its sections), PR list (`O` open a session on the branch of the row),
 ClickUpPanel + ClickUpTaskDetail (`S`/`W`/`P`/`B`/`R`/`C`/`O`/`T` — send / spawn /
 pin / bind / reinject / close-out / open / open-as-tab), LinearPanel `V` (toggle vault
 issues, linear zone) and the Linear vault detail `M` (edit the note body, only in the
@@ -727,9 +727,9 @@ mouse-tracking app. Canonical: `terminalFind.ts`, `findState.ts`, `lineSelect.ts
 ### 15.2 Quote by Shift drag
 
 In an agent terminal, a left drag that starts with Shift alone, on the first press
-of a click series, pastes the selection into that terminal's prompt with `> ` before
-each row. It never submits. While the session may be waiting for an answer, or when
-bracketed paste is off, the unquoted selection goes to the clipboard with a toast.
+of a click series, pastes the selection into that terminal's prompt, unmarked, with a
+space at the end. It never submits. While the session may be waiting for an answer, or when
+bracketed paste is off, the selection goes to the clipboard with a toast.
 Shell panes and every other drag or click keep the plain copy. Canonical:
 `quoteSelection.ts`, `require_bracketed_payload` in `pty.rs`.
 

@@ -64,7 +64,7 @@ describe("Try it takes the user to the feature without changing data", () => {
 
     await world.user.click(tryButton("Free mode"));
 
-    await waitFor(() => expect(activeSection()).toBe("mcp"));
+    await waitFor(() => expect(activeSection()).toBe("agent-control"));
     expect(world.appStore.get(world.config.settingsOpenAtom)).toBe(true);
     expect(world.appStore.get(world.config.configAtom).agent_control).toEqual(before);
     expect(backend.calls.filter((c) => c.command === "agent_control_set")).toHaveLength(0);

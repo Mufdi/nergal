@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import { useSetAtom } from "jotai";
+import { useEffect, useRef, useState } from "react";
+import { useAtom, useSetAtom } from "jotai";
 import { invoke } from "@/lib/tauri";
+import { translationLanguageRequestAtom } from "@/stores/markdownTranslation";
 import { toastsAtom } from "@/stores/toast";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,15 @@ export function SummarySection() {
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [language, setLanguage] = useState("");
+  const languageRef = useRef<HTMLInputElement>(null);
+  const [languageRequested, setLanguageRequested] = useAtom(translationLanguageRequestAtom);
+
+  useEffect(() => {
+    if (!loaded || !languageRequested) return;
+    setLanguageRequested(false);
+    languageRef.current?.focus();
+    languageRef.current?.scrollIntoView({ block: "center" });
+  }, [loaded, languageRequested, setLanguageRequested]);
 
   useEffect(() => {
     invoke<SummarySettings>("summary_get_settings")
@@ -115,14 +125,13 @@ export function SummarySection() {
   if (!loaded) return null;
 
   return (
-    <div className="space-y-4 border-t border-border/40 pt-4">
+    <div className="space-y-4 pt-1">
       <div className="space-y-1">
-        <h3 className="text-sm font-medium">AI session summaries</h3>
+        <h3 className="text-sm font-medium">AI summaries model</h3>
         <p className="text-xs text-muted-foreground">
-          Generate a short recap of each session, surfaced in the directory's{" "}
-          <code className="text-[11px]">summary</code> field. Off by default. Pick one backend —
-          the two are mutually exclusive. Translating a plan, spec, note or markdown preview sends
-          the document to the same model.
+          Writes a short recap of each session. The same model translates documents and writes pull
+          request guides, only when you ask, and gets the text it works on. Off by default. The two
+          options below exclude each other.
         </p>
       </div>
 
@@ -226,8 +235,13 @@ export function SummarySection() {
         <label htmlFor="translation-language" className="text-sm font-medium">
           Translation language
         </label>
+        <p className="text-xs text-muted-foreground">
+          The language that markdown views are translated into. Write any language, for example
+          French or Brazilian Portuguese.
+        </p>
         <div className="flex items-center gap-2">
           <Input
+            ref={languageRef}
             id="translation-language"
             value={language}
             onChange={(e) => setLanguage(e.target.value)}

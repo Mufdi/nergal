@@ -30,7 +30,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip
 import { Switch } from "@/components/ui/switch";
 import { Select } from "@/components/ui/select";
 import { NoticeCornerFields } from "@/components/settings/NoticeCornerFields";
-import { CheckCircle2, AlertTriangle, XCircle, Info, FolderTree, Bot, Pencil, Palette, NotebookText, RefreshCw, Check, ArrowLeft, Trash2, Sliders, Download, ExternalLink, FolderOpen, ClipboardCopy, Bug, Keyboard, Network, Bell, GraduationCap } from "lucide-react";
+import { CheckCircle2, AlertTriangle, XCircle, Info, FolderTree, Bot, Pencil, Palette, NotebookText, RefreshCw, Check, ArrowLeft, Trash2, Sliders, Download, ExternalLink, FolderOpen, ClipboardCopy, Bug, Keyboard, Network, Bell, GraduationCap, Sparkles, SquareTerminal } from "lucide-react";
 import { ClickUpIcon } from "@/components/icons/ClickUpIcon";
 import { LinearIcon } from "@/components/icons/LinearIcon";
 import Markdown from "react-markdown";
@@ -71,7 +71,9 @@ import { appStore } from "@/stores/jotaiStore";
 import type { ResolvedObsidianConfig } from "@/lib/types";
 import { ObsidianIcon } from "@/components/icons/ObsidianIcon";
 import { KeymapSection } from "@/components/settings/KeymapSection";
+import { AgentControlSection } from "@/components/settings/AgentControlSection";
 import { McpSection } from "@/components/settings/McpSection";
+import { SummarySection } from "@/components/settings/SummarySection";
 import { GettingStartedSection } from "@/components/settings/GettingStartedSection";
 import { waitUntil } from "@/components/terminal/waitUntil";
 import { keymapCaptureActiveAtom } from "@/stores/shortcuts";
@@ -2153,7 +2155,7 @@ function NotificationsSection({
 
 export { NotificationsSection };
 
-type SectionId = "paths" | "agents" | "editor" | "appearance" | "notifications" | "keymap" | "mcp" | "scratchpad" | "obsidian" | "clickup" | "linear" | "about" | "getting-started";
+type SectionId = "paths" | "agents" | "editor" | "appearance" | "notifications" | "keymap" | "ai-model" | "agent-control" | "mcp" | "scratchpad" | "obsidian" | "clickup" | "linear" | "about" | "getting-started";
 
 type SectionMeta = { id: SectionId; label: string; icon: typeof FolderTree };
 
@@ -2168,7 +2170,6 @@ export const SETTINGS_CATEGORIES: { id: string; label: string; sections: Section
     label: "Environment",
     sections: [
       { id: "paths", label: "Paths", icon: FolderTree },
-      { id: "agents", label: "Agents", icon: Bot },
       { id: "scratchpad", label: "Scratchpad", icon: NotebookText },
     ],
   },
@@ -2183,10 +2184,19 @@ export const SETTINGS_CATEGORIES: { id: string; label: string; sections: Section
     ],
   },
   {
+    id: "ai",
+    label: "AI",
+    sections: [
+      { id: "agents", label: "Agents", icon: Bot },
+      { id: "ai-model", label: "AI model", icon: Sparkles },
+      { id: "agent-control", label: "Agent control", icon: SquareTerminal },
+      { id: "mcp", label: "MCP", icon: Network },
+    ],
+  },
+  {
     id: "integrations",
     label: "Integrations",
     sections: [
-      { id: "mcp", label: "MCP", icon: Network },
       { id: "obsidian", label: "Obsidian", icon: ObsidianIcon },
       { id: "clickup", label: "ClickUp", icon: ClickUpIcon },
       { id: "linear", label: "Linear", icon: LinearIcon },
@@ -2212,7 +2222,9 @@ const SECTION_KEYWORDS: Record<SectionId, string> = {
   appearance: "theme color colour appearance dark light palette custom accent reading table font text size zoom",
   notifications: "notification desktop alert notify level corner toast position",
   keymap: "keyboard shortcut keybinding keymap leader ownership override reset",
-  mcp: "mcp server cross-session summary worktree messaging",
+  "ai-model": "ai model summary summaries translation translate language guide api key",
+  "agent-control": "agent control ctl free mode destructive activity",
+  mcp: "mcp server cross-session worktree messaging directory",
   scratchpad: "scratchpad notes temp draft",
   obsidian: "obsidian vault note pin bridge context",
   clickup: "clickup task workspace list",
@@ -3659,6 +3671,10 @@ export function SettingsPanel({ open, onOpenChange }: SettingsProps) {
             )}
 
             {activeSection === "keymap" && <KeymapSection />}
+
+            {activeSection === "ai-model" && <SummarySection />}
+
+            {activeSection === "agent-control" && <AgentControlSection />}
 
             {activeSection === "mcp" && <McpSection />}
 

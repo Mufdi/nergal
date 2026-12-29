@@ -497,6 +497,60 @@ describe("The keys of the view keep working", () => {
     expect(focused()).toBe(d);
   });
 
+  it("Arrows leave an empty comment field and stay in one with text", async () => {
+    await showLinearTab("[d](https://d.example)");
+    const field = panel().querySelector("textarea")!;
+    await focus(field);
+
+    await press("ArrowUp");
+    expect(focused()).toBe(issueBody());
+    expect(navCursor()).toBe("open");
+
+    await run(() => void fireEvent.change(field, { target: { value: "draft" } }));
+    await focus(field);
+    expect(await press("ArrowUp")).toBe(true);
+    expect(focused()).toBe(field);
+  });
+
+  function overflowing(scroller: HTMLElement) {
+    Object.defineProperties(scroller, {
+      clientHeight: { configurable: true, value: 100 },
+      scrollHeight: { configurable: true, value: 1100 },
+    });
+    scroller.scrollBy = ((_x: number, y: number) => void (scroller.scrollTop += y)) as typeof scroller.scrollBy;
+    return scroller;
+  }
+
+  it("Down scrolls the text before the comment field", async () => {
+    await showLinearTab("[d](https://d.example)");
+    await focus(issueBody());
+    for (let i = 0; i < 10 && navCursor() !== "open"; i += 1) await press("ArrowDown");
+    const scroller = overflowing(issueBody());
+    panel().querySelector("textarea")!.getBoundingClientRect = () => ({ top: 1000, bottom: 1040 }) as DOMRect;
+
+    await press("ArrowDown");
+
+    expect(scroller.scrollTop).toBe(48);
+    expect(navCursor()).toBe("open");
+  });
+
+  it("Down scrolls a vault note after its last action", async () => {
+    await showVaultIssue("long text");
+    const scroller = overflowing(panel().querySelector<HTMLElement>("[data-scrollable]")!);
+    const last = Array.from(panel().querySelectorAll<HTMLElement>("[data-nav-key]")).pop()!;
+    await run(() => void fireEvent.click(last.closest("[data-nav-key]")!.parentElement!));
+    for (let i = 0; i < 3; i += 1) await press("ArrowDown");
+    const cursor = navCursor();
+    const before = scroller.scrollTop;
+
+    await press("ArrowDown");
+    expect(scroller.scrollTop).toBe(before + 48);
+    await press("ArrowUp");
+
+    expect(scroller.scrollTop).toBe(before);
+    expect(navCursor()).toBe(cursor);
+  });
+
   it("A panel refresh keeps the transcript link focused", async () => {
     fake.handlers.set("get_transcript", () => [{ role: "assistant", content: "[t](https://t.example)" }]);
     const host = () => (

@@ -12,6 +12,7 @@ import {
   gitInfoMapAtom,
   prAnnotationsKey,
   prOpenBusyMapAtom,
+  prefetchPrDiffAtom,
   refreshGitInfoAtom,
 } from "@/stores/git";
 import { appStore } from "@/stores/jotaiStore";
@@ -30,6 +31,9 @@ import {
   GitPullRequest,
   ExternalLink,
 } from "lucide-react";
+
+/// Long enough that holding an arrow key does not request every row it passes.
+const PREFETCH_DELAY_MS = 200;
 
 interface PrsChipProps {
   sessionId: string;
@@ -297,6 +301,13 @@ function PrList({ workspaceId, prs, cursor, setCursor, listenerActive, onSelect 
   const lacksSession = (pr: PrSummary) =>
     !waiting && !owningSession(workspaces, workspaceId, pr.head_ref_name, branches, activeSessionId);
   const canOpen = lacksSession(cursor) && !isOpening(cursor);
+
+  const prefetch = useSetAtom(prefetchPrDiffAtom);
+  useEffect(() => {
+    if (!listenerActive) return;
+    const timer = setTimeout(() => void prefetch({ workspaceId, prNumber: cursor.number }), PREFETCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [listenerActive, workspaceId, cursor.number, prefetch]);
 
   useEffect(() => {
     if (!listenerActive) return;

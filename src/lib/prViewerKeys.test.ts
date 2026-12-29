@@ -138,6 +138,14 @@ describe("file picker open", () => {
     expect(prViewerKeyAction(ev("KeyK"), open({ fileCount: 0 }))).toBeNull();
   });
 
+  it("g leaves for the guide, also before the files load", () => {
+    expect(prViewerKeyAction(ev("KeyG"), open())).toBe("toggle-view");
+    expect(prViewerKeyAction(ev("KeyG"), open({ fileCount: 0 }))).toBe("toggle-view");
+    expect(prViewerKeyAction(ev("KeyG", { ctrlKey: true }), open())).toBeNull();
+    expect(prViewerKeyAction(ev("KeyG", { shiftKey: true }), open())).toBeNull();
+    expect(prViewerKeyAction(ev("KeyG", { repeat: true }), open())).toBeNull();
+  });
+
   it("Enter picks", () => {
     expect(prViewerKeyAction(ev("Enter"), open())).toBe("picker-pick");
   });

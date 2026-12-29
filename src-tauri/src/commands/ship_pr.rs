@@ -110,12 +110,13 @@ pub(crate) fn list_prs_blocking(
 /// navigation. Errors from `gh` are surfaced verbatim so the inline error
 /// path in the PR Viewer can show them.
 #[tauri::command]
-pub fn get_pr_diff(
+pub async fn get_pr_diff(
     db: State<'_, SharedDb>,
     workspace_id: String,
     pr_number: u32,
 ) -> Result<String, String> {
-    pr_diff_core(db.inner(), &workspace_id, pr_number, &GhBin::default())
+    let db = db.inner().clone();
+    blocking(move || pr_diff_core(&db, &workspace_id, pr_number, &GhBin::default())).await
 }
 
 pub(crate) fn pr_diff_core(
@@ -144,12 +145,13 @@ pub(crate) fn pr_diff_core(
 /// by the PR Viewer header where the active session may not be the one that
 /// owns the PR.
 #[tauri::command]
-pub fn get_pr_checks(
+pub async fn get_pr_checks(
     db: State<'_, SharedDb>,
     workspace_id: String,
     pr_number: u32,
 ) -> Result<crate::worktree::PrChecks, String> {
-    pr_checks_core(db.inner(), &workspace_id, pr_number, &GhBin::default())
+    let db = db.inner().clone();
+    blocking(move || pr_checks_core(&db, &workspace_id, pr_number, &GhBin::default())).await
 }
 
 pub(crate) fn pr_checks_core(
@@ -170,19 +172,23 @@ pub(crate) fn pr_checks_core(
 /// contains `mergeable=false` so the frontend can switch to opening the
 /// conflicts tab instead of just toasting the failure.
 #[tauri::command]
-pub fn gh_pr_merge(
+pub async fn gh_pr_merge(
     db: State<'_, SharedDb>,
     workspace_id: String,
     pr_number: u32,
     strategy: Option<String>,
 ) -> Result<(), String> {
-    gh_pr_merge_core(
-        db.inner(),
-        &workspace_id,
-        pr_number,
-        strategy.as_deref(),
-        &GhBin::default(),
-    )
+    let db = db.inner().clone();
+    blocking(move || {
+        gh_pr_merge_core(
+            &db,
+            &workspace_id,
+            pr_number,
+            strategy.as_deref(),
+            &GhBin::default(),
+        )
+    })
+    .await
 }
 
 pub(crate) fn gh_pr_merge_core(

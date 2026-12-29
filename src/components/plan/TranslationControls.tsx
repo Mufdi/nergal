@@ -6,7 +6,7 @@ import { useShortcutHints } from "@/hooks/useShortcutHints";
 import type { TranslationView } from "@/hooks/useTranslation";
 import { withHint } from "@/lib/shortcutHint";
 import { settingsOpenAtom, settingsSectionRequestAtom } from "@/stores/config";
-import type { TranslationError } from "@/stores/markdownTranslation";
+import { translationLanguageRequestAtom, type TranslationError } from "@/stores/markdownTranslation";
 
 export const TRANSLATED_REASON = "Show the original to annotate.";
 
@@ -73,6 +73,7 @@ const noticeButton =
 export function TranslationNotice({ view }: { view: TranslationView }) {
   const setSettingsOpen = useSetAtom(settingsOpenAtom);
   const requestSection = useSetAtom(settingsSectionRequestAtom);
+  const requestLanguage = useSetAtom(translationLanguageRequestAtom);
   if (!view.available) return null;
 
   const entry = view.entry?.phase === "changed" ? view.entry : view.current;
@@ -84,8 +85,13 @@ export function TranslationNotice({ view }: { view: TranslationView }) {
   else if (entry?.phase === "changed") text = "The document changed. Showing the original.";
   else if (entry?.phase === "failed") text = errorText(entry.error);
 
+  function changeLanguage() {
+    requestLanguage(true);
+    openSettings();
+  }
+
   function openSettings() {
-    requestSection("mcp");
+    requestSection("ai-model");
     setSettingsOpen(true);
   }
 
@@ -111,8 +117,13 @@ export function TranslationNotice({ view }: { view: TranslationView }) {
                 Cancel
               </button>
             )}
+            {entry?.phase === "shown" && (
+              <button type="button" className={noticeButton} onClick={changeLanguage}>
+                Change language
+              </button>
+            )}
             {entry?.phase === "failed" && SETTINGS_ERRORS.has(entry.error.code) && (
-              <button type="button" className={noticeButton} onClick={openSettings}>
+              <button type="button" className={noticeButton} onClick={entry.error.code === "bad_language" ? changeLanguage : openSettings}>
                 Open Settings
               </button>
             )}

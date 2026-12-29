@@ -20,6 +20,6 @@ it("keeps the keyboard in Settings when Try it changes the section", async () =>
 
   await world.user.click(tryButton("Free mode"));
 
-  await waitFor(() => expect(activeSection()).toBe("mcp"));
-  await waitFor(() => expect((document.activeElement as HTMLElement).dataset.sectionId).toBe("mcp"));
+  await waitFor(() => expect(activeSection()).toBe("agent-control"));
+  await waitFor(() => expect((document.activeElement as HTMLElement).dataset.sectionId).toBe("agent-control"));
 });

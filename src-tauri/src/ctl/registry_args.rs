@@ -19,13 +19,15 @@ pub(super) fn no_args() -> Value {
 const PLACEMENT: [&str; 2] = ["focused", "side"];
 const DIRECTIONS: [&str; 2] = ["next", "prev"];
 
-pub const SETTINGS_SECTIONS: [&str; 12] = [
+pub const SETTINGS_SECTIONS: [&str; 14] = [
     "paths",
     "agents",
     "editor",
     "appearance",
     "notifications",
     "keymap",
+    "ai-model",
+    "agent-control",
     "mcp",
     "scratchpad",
     "obsidian",

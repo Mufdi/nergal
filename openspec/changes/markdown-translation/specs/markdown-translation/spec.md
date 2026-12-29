@@ -263,14 +263,14 @@ While the translation shows, annotation mode SHALL be off and SHALL NOT turn on,
 
 ### Requirement: Work is bounded
 
-A request SHALL hold at most 6,000 characters and 80 passages, except a single longer passage, which goes alone. These limits count different passages, as they are sent. A document with more than 96,000 characters of passages, or with one passage over 12,000, SHALL be refused before any request. One document SHALL have at most 2 requests at a time, and all model calls of summaries and translations together SHALL be at most 2. A request SHALL end after 120 seconds without a free slot, or 120 seconds after its call started. While it runs, the notice SHALL show the progress.
+A request SHALL hold at most 2,500 characters and 80 passages, except a single longer passage, which goes alone. These limits count different passages, as they are sent. A document with more than 96,000 characters of passages, or with one passage over 12,000, SHALL be refused before any request. One document SHALL have at most 4 requests at a time, and all model calls of summaries and translations together SHALL be at most 4. A request SHALL end after 120 seconds without a free slot, or 120 seconds after its call started. While it runs, the notice SHALL show the progress.
 
 #### Scenario: A long document goes in parts
 
 - **GIVEN** a document with 10 different paragraphs of 2,000 characters
 - **WHEN** it is translated
-- **THEN** 4 requests are sent, with at most 2 at a time
-- **AND** after the first 2 answers the notice reads "Translating… 2 of 4"
+- **THEN** 10 requests are sent, with at most 4 at a time
+- **AND** after the first 2 answers the notice reads "Translating… 2 of 10"
 
 #### Scenario: A document that is too long is refused
 
@@ -298,7 +298,13 @@ While a translation runs, the notice SHALL show a "Cancel" button, and a press o
 
 ### Requirement: The language is a setting
 
-The AI summaries settings SHALL hold a translation language as free text. Empty SHALL mean `Spanish`. A value SHALL hold only letters, spaces, hyphens and parentheses, with at most 40 characters. For Spanish, the instruction SHALL ask for neutral Spanish without voseo. The settings text SHALL say that translation sends the document to the same model.
+The AI summaries settings SHALL hold a translation language as free text. Empty SHALL mean `Spanish`. A value SHALL hold only letters, spaces, hyphens and parentheses, with at most 40 characters. For Spanish, the instruction SHALL ask for neutral Spanish without voseo. The settings text SHALL say that translation sends the document to the same model. The notice of a shown translation SHALL offer "Change language", which SHALL open the settings with the focus on the language field.
+
+#### Scenario: Change language opens the settings at the field
+
+- **GIVEN** a document that shows its translation to `Spanish`
+- **WHEN** the user presses "Change language" in the notice
+- **THEN** the settings open and the translation language field has the focus
 
 #### Scenario: The saved language is used
 

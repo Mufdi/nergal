@@ -7,7 +7,8 @@ import { WIKILINK_PATTERN } from "./remarkObsidianLinks";
 
 export const MAX_DOCUMENT_CHARS = 96_000;
 export const MAX_PASSAGE_CHARS = 12_000;
-const MAX_REQUEST_CHARS = 6_000;
+// A model call takes about 3 s per 1,000 characters, so small requests in parallel end sooner.
+const MAX_REQUEST_CHARS = 2_500;
 const MAX_REQUEST_PASSAGES = 80;
 
 const PAIR_TYPES = new Set(["link", "linkReference", "emphasis", "strong", "delete"]);

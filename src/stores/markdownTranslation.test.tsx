@@ -141,7 +141,7 @@ describe("errors", () => {
     await world.click(openSettings(world), "Open Settings");
 
     expect(appStore.get(settingsOpenAtom)).toBe(true);
-    expect(appStore.get(settingsSectionRequestAtom)).toBe("mcp");
+    expect(appStore.get(settingsSectionRequestAtom)).toBe("ai-model");
   });
 
   it("A disabled project sends nothing", async () => {
@@ -191,15 +191,14 @@ describe("errors", () => {
     const world = await planWorld(paragraphs(10, 2000));
     await world.translate();
     await world.fail(0, "busy");
-    await world.answer(1, upper);
-    expect(backend.requests).toHaveLength(2);
+    for (let i = 1; i < 4; i += 1) await world.answer(i, upper);
+    expect(backend.requests).toHaveLength(4);
 
     await world.translate();
-    await world.answer(2, upper);
-    await world.answer(3, upper);
+    for (let i = 4; i < 11; i += 1) await world.answer(i, upper);
 
-    const retried = backend.requests.slice(2).flatMap((r) => r.args.passages);
-    expect(retried.map((p) => p.split(" ")[0])).toEqual(["p0", "p1", "p2", "p6", "p7", "p8", "p9"]);
+    const retried = backend.requests.slice(4).flatMap((r) => r.args.passages);
+    expect(retried.map((p) => p.split(" ")[0])).toEqual(["p0", "p4", "p5", "p6", "p7", "p8", "p9"]);
   });
 });
 
@@ -221,17 +220,16 @@ describe("changed documents", () => {
   it("A change during the run stops it", async () => {
     const world = await planWorld(paragraphs(10, 2000));
     await world.translate();
-    // With two requests at a time, the third starts as soon as the first is done.
+    // With four requests at a time, the fifth starts as soon as the first is done.
     await world.answer(0, upper);
-    expect(backend.requests).toHaveLength(3);
+    expect(backend.requests).toHaveLength(5);
 
     await world.setPlan("Changed");
 
     const cancelled = backend.called("cancel_translation").map((c) => c.args.requestId);
-    expect(cancelled.sort()).toEqual([world.sent(1).args.requestId, world.sent(2).args.requestId].sort());
-    await world.answer(1, upper);
-    await world.answer(2, upper);
-    expect(backend.requests).toHaveLength(3);
+    expect(cancelled.sort()).toEqual([1, 2, 3, 4].map((i) => world.sent(i).args.requestId).sort());
+    for (let i = 1; i < 5; i += 1) await world.answer(i, upper);
+    expect(backend.requests).toHaveLength(5);
     expect(world.blocks()).toEqual(["Changed"]);
     expect(world.notices()).toContain(CHANGED);
   });
@@ -241,16 +239,15 @@ describe("bounded work and cancel", () => {
   it("A long document goes in parts", async () => {
     const world = await planWorld(paragraphs(10, 2000));
     await world.translate();
-    expect(backend.requests).toHaveLength(2);
+    expect(backend.requests).toHaveLength(4);
 
     await world.answer(0, upper);
     await world.answer(1, upper);
 
-    expect(world.notices()).toContain("Translating… 2 of 4");
-    expect(backend.requests).toHaveLength(4);
-    await world.answer(2, upper);
-    await world.answer(3, upper);
-    expect(backend.requests.map((r) => r.args.passages.length)).toEqual([3, 3, 3, 1]);
+    expect(world.notices()).toContain("Translating… 2 of 10");
+    expect(backend.requests).toHaveLength(6);
+    for (let i = 2; i < 10; i += 1) await world.answer(i, upper);
+    expect(backend.requests.map((r) => r.args.passages.length)).toEqual(Array(10).fill(1));
     expect(world.notices()).toContain("AI translation (Spanish)");
   });
 

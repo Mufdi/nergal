@@ -159,6 +159,18 @@ fn invisible_characters_of_the_author_are_visible_to_the_model() {
         '\u{e0000}',
         '\u{e0041}',
         '\u{e007f}',
+        '\u{34f}',
+        '\u{115f}',
+        '\u{17b4}',
+        '\u{2028}',
+        '\u{2029}',
+        '\u{2800}',
+        '\u{3164}',
+        '\u{ffa0}',
+        '\u{fe00}',
+        '\u{fe0f}',
+        '\u{e0100}',
+        '\u{e01ef}',
     ];
     for c in hidden {
         let diff = format!(
@@ -177,6 +189,16 @@ fn invisible_characters_of_the_author_are_visible_to_the_model() {
             assert!(text.contains(shown), "{c:?}: {shown:?} in {text:?}");
         }
     }
-    let plain = "é 漢字 \u{2010}\u{2029} עברית 🦀";
+    let plain = "é 漢字 \u{2010} עברית 🦀 \u{2764}\u{fe0f} \u{2600}\u{fe0e} 1\u{fe0f}\u{20e3}";
     assert!(content("t", plain, "").contains(plain));
+}
+
+#[test]
+fn only_one_selector_after_an_emoji_reaches_the_model() {
+    let text = content("t", "\u{2764}\u{fe0f}\u{fe0f}\u{fe01}x", "");
+
+    assert!(
+        text.contains("\u{2764}\u{fe0f}\u{fffd}\u{fffd}x"),
+        "{text:?}"
+    );
 }

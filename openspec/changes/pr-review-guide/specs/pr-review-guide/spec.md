@@ -164,6 +164,12 @@ The Guide view SHALL show the description of the pull request above the sections
 - **WHEN** the user opens the Guide view
 - **THEN** "This description is too complex to show." shows each time
 
+#### Scenario: HTML inside a list does not hide what follows
+
+- **GIVEN** in turn the lines `- a`, an empty one and `  <div>`, and the lines `1. a`, an empty one and `   <p>`, each followed by a table of 1,000 columns and 1,000 rows of one cell
+- **WHEN** the user opens the Guide view
+- **THEN** "This description is too complex to show." shows each time
+
 #### Scenario: An ordinary long description shows
 
 - **GIVEN** in turn a description with a table of 300 rows and 4 columns, a list of 300 commits with links, and a code block of 1,000 log lines
@@ -232,7 +238,7 @@ One button SHALL translate the description, and the titles and explanations that
 
 ### Requirement: The reader walks the sections and marks them
 
-The guide SHALL show a bar with "Section 1 of 3", `Previous section`, `Next section` and the count of reviewed sections. A section that only names files without text SHALL NOT count, take a mark or stop the walk. The bar SHALL stay in view while the sections scroll. Each section with chunks SHALL offer the button `Reviewed`, and `V` without a modifier SHALL press it for the open section, except in a text field or on a held key. A reviewed section SHALL show a check. The marks SHALL last as long as the guide. When a new guide replaces it, a section SHALL start as reviewed only when every one of its chunks was in a reviewed section with exactly the same file and lines, the files without text beside those chunks are the same with the same content, and no file of the section changed its name, its mode, or whether it is new, deleted or binary. `All changes` SHALL offer no mark.
+The guide SHALL show a bar with "Section 1 of 3", `Previous section`, `Next section` and the count of reviewed sections. A section that only names files without text SHALL NOT count, take a mark or stop the walk. The bar SHALL stay in view while the sections scroll. Each section with chunks SHALL offer the button `Reviewed`, and `V` without a modifier SHALL press it for the open section, except in a text field or on a held key. A reviewed section SHALL show a check. The marks SHALL last as long as the guide. When a new guide replaces it, a section SHALL start as reviewed only when every one of its chunks was in a reviewed section with exactly the same file and lines, line endings included, the files without text beside those chunks are the same with the same content, and no file of the section changed its name, its mode, or whether it is new, deleted or binary. `All changes` SHALL offer no mark.
 
 #### Scenario: The bar walks the sections
 
@@ -264,6 +270,12 @@ The guide SHALL show a bar with "Section 1 of 3", `Previous section`, `Next sect
 - **THEN** `Other changes` is not reviewed
 - **WHEN** the new guide has the same chunk and nothing else changed
 - **THEN** `Other changes` is reviewed
+
+#### Scenario: Only a line ending changed
+
+- **GIVEN** a reviewed section with the added line `new`, which ends in LF
+- **WHEN** a new guide has the same line, which ends in CR LF
+- **THEN** the section is not reviewed
 
 #### Scenario: Files without text do not stop the walk
 
@@ -318,13 +330,34 @@ Each section SHALL show, beside the name of a file, when the file was renamed or
 
 ### Requirement: Characters that hide or reorder text show as marks
 
-In the lines of a diff, file names, chunk titles and section titles, the characters U+00AD, U+061C, U+180E, U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+2066 to U+206F, U+FEFF, U+FFF9 to U+FFFB and U+E0000 to U+E007F SHALL show as a mark one column wide, and SHALL NOT change the order of the text around them. Copied text SHALL keep the original characters.
+In the lines of a diff, file names, chunk titles, section titles, and the title and branches of the pull request, these characters SHALL show as a mark: control characters except a tab, U+00AD, U+034F, U+061C, U+115F, U+1160, U+17B4, U+17B5, U+180E, U+200B to U+200F, U+2028 to U+202E, U+2060 to U+2064, U+2066 to U+206F, U+2800, U+3164, U+FE00 to U+FE0F, U+FEFF, U+FFA0, U+FFF9 to U+FFFB, U+E0000 to U+E007F and U+E0100 to U+E01EF. One U+FE0E or U+FE0F directly after an emoji, or in a keycap, SHALL NOT. A mark SHALL be one column wide and one line high, and SHALL NOT change the order of the text around them. Copied text SHALL keep the original characters.
 
 #### Scenario: A line that would read differently shows its marks
 
 - **GIVEN** an added line `if (a`, U+202E, U+2066, `b`, U+200B, `) {`
 - **WHEN** the Guide view shows it
 - **THEN** three marks show in place of the three characters, and the text of the line is the original one
+
+#### Scenario: A character without a shape shows its mark
+
+- **GIVEN** in turn the texts `{ a, X }` with U+3164, U+2800, U+2028 and U+001B in place of `X`
+- **THEN** each shows one mark
+- **AND** U+2764 followed by U+FE0F shows none, and by U+FE0F twice shows one
+
+#### Scenario: The header of the pull request shows its marks
+
+- **GIVEN** a pull request with the title `Fix`, U+3164, ` it`, from the branch `to`, U+200B, `pic`
+- **THEN** the title and the branch show one mark each
+
+### Requirement: A section says that AI wrote it
+
+Each section with a title from the model SHALL show the word `AI` beside its title. A section of Nergal SHALL NOT.
+
+#### Scenario: A title that imitates one of Nergal
+
+- **GIVEN** a pull request with 3 chunks
+- **WHEN** the model answers chunk 1 under `Other changes` written with a Cyrillic letter
+- **THEN** that section shows `AI`, and the section `Other changes` of Nergal does not
 
 ### Requirement: A section copies its own diff
 

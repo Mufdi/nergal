@@ -168,7 +168,8 @@ function renderTime(text: string): number | null {
     if (run.open && UNDERLINE.test(rest)) containers++;
     if (!run.open) {
       run.open = true;
-      run.raw = HTML_BLOCK.test(line);
+      // Indented, it can sit in a list item, which the next line ends together with the HTML.
+      run.raw = line[0] === "<" && HTML_BLOCK.test(line);
       time += MS.block;
       head = prefix === "" ? line : null;
     } else {

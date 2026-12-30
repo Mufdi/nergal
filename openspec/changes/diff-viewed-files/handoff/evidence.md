@@ -92,5 +92,5 @@ Limits: git still quotes a name with a tab or a quote inside the diff text, so t
 | 6b. Bar weakening | PASS | none |
 | 6c. Secrets | PASS | gitleaks clean |
 | 6d. Local paths | PASS | none |
-| B5. Security reviewer | PENDING | round 1 on `6a2bf848` covered this change and its findings are fixed; round 2, over the code after it, is running |
+| B5. Security reviewer | PASS | round 1 on `6a2bf848`, round 2 on `6a2bf848..8f718f8d` plus the fixes of its findings; nothing open |
 | 2. Red locks | PASS | 7 locked file(s), 0 edited by a later change |

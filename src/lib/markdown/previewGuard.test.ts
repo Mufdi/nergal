@@ -26,6 +26,10 @@ describe("A text that would block the window is refused before it is parsed", ()
     ["escaped backticks", `a ${filled("\\```b ", 60_000)}`],
     ["plain lines after a quote", `> a\n${filled("b\n", 40_000)}`],
     ["a fence that is HTML", `<div>\n\`\`\`\n\n${filled("a**b*", 60_000)}`],
+    ["a table after HTML inside a list", `- a\n\n  <div>\n${wideTable(1_000, 1_000)}`],
+    ["a table after HTML inside a numbered list", `1. a\n\n   <p>\n${wideTable(1_000, 1_000)}`],
+    ["emphasis marks after HTML inside a list", `- a\n\n  <div>\n${filled("a**b*", 60_000)}`],
+    ["emphasis marks after HTML inside a numbered list", `1. a\n\n   <p>\n${filled("a**b*", 60_000)}`],
     ["a fence after a hidden one", `\uFEFF\`\`\`\nx\n\`\`\`\n\n${filled("a**b*", 60_000)}`],
   ])("%s", (_name, text) => {
     expect(isDescriptionTooComplex(text)).toBe(true);

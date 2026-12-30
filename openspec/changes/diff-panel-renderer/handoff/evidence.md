@@ -253,5 +253,5 @@ No blank frame in 150 scroll steps per run, checked at three heights. The first 
 | 6b. Bar weakening | PASS | none |
 | 6c. Secrets | PASS | gitleaks clean |
 | 6d. Local paths | PASS | none |
-| B5. Security reviewer | PENDING | the script asks for it because of the other changes in the range; this one adds no command, permission or stored data. Round 2 covers its new code |
+| B5. Security reviewer | PASS | the script asks for it because of the other changes in the range; this one adds no command, permission or stored data. Round 2 covered its new code, nothing open |
 | 2. Red locks | PASS | 17 locked file(s), 0 edited by a later change |

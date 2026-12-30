@@ -227,11 +227,27 @@ The fuzz script joined random markdown pieces and rendered the largest text that
 
 | Gate | Result | Detail |
 |------|--------|--------|
-| 1-3. Project gates | PASS | cargo test 5542, clippy and fmt clean, vitest 4201, tsc and vite build clean |
+| 1-3. Project gates | PASS | cargo test 5542, clippy and fmt clean, vitest 4201, tsc and vite build clean; again after the round 2 fixes: cargo test 5548, vitest 4233 |
 | 5. Deps | SKIP | no manifest or lockfile changed |
 | 6a. Placeholders | PASS | none |
 | 6b. Bar weakening | PASS | none |
 | 6c. Secrets | PASS | gitleaks clean |
 | 6d. Local paths | PASS | none |
-| B5. Security reviewer | PENDING | round 1 on `6a2bf848` covered this change and its findings are fixed; round 2, over the code after it, is running |
+| B5. Security reviewer | PASS | round 1 on `6a2bf848`, round 2 on `6a2bf848..8f718f8d` plus the fixes of its findings; nothing open |
 | 2. Red locks | PASS | 22 locked file(s), 0 edited by a later change |
+
+## Security round 2 and its fixes (2026-12-29)
+
+Range `6a2bf848..8f718f8d`. H2, M1, M2, M3 and L1 to L5 of round 1 were confirmed as fixed. Four findings were open, all fixed test first (27 cases failed before the fixes) and verified by the same reviewer.
+
+| Finding | Severity | Fix |
+|---|---|---|
+| H1. An indented HTML tag after a list item switched the render estimate off: a 6 KB table took 4 to 11 s, a larger one ran out of memory | High | A line counts as HTML only when it starts at the first column |
+| M4. Invisible characters without a mark, among them U+3164, a valid JavaScript identifier; no marks in the title and branches | Medium | Longer list in the viewer, the model input and the terminal notices; marks in the title and branches of the header |
+| N1. A change of only the line ending kept the reviewed mark | Low | The line ending counts in the comparison. It shows no mark, because a CRLF line shows without its carriage return |
+| N2. A title with a look-alike letter passed for one of Nergal | Low | Every section of the model shows `AI` |
+
+- The new estimate against 11,818 real Markdown files: no new refusal, as a file or as a description. Fuzz by the reviewer, 65 s with a new seed: no bypass.
+- `pr_guide_untrusted_tests.rs` (not locked) used U+2029 as an example of ordinary text. It is now in the hidden list, and emoji with their selector took its place.
+- Known limit: the footer hints and the merge dialog name the branches without marks. The header shows the same names with them.
+- Not checked in a webview yet: the look of the `AI` word and of the new marks.

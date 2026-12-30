@@ -115,6 +115,9 @@ export function GuideSectionView({
             <span className="min-w-0 [overflow-wrap:anywhere]">{withHiddenMarks(title)}</span>
           </button>
         )}
+        {written && (
+          <span className="flex h-5 shrink-0 items-center text-[10px] text-muted-foreground">AI</span>
+        )}
         {reviewed !== null && <ReviewedButton reviewed={reviewed} onToggle={onToggleReviewed} />}
         <CopyDiffButton sections={parts} />
       </div>

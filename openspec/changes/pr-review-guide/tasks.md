@@ -90,13 +90,22 @@
 - [x] 12.3 Test (Red): "One press translates the text of the guide", "A new guide shows its original text", "The shortcut counts once in the full view", "An open code fence hides nothing", "An update without a new description changes nothing"
 - [x] 12.4 The translate button and its notice
 
-## 13. Verification
+## 13. Security review, round 2
 
-- [x] 13.1 Update `docs/patterns.md` §1.5 and §8 and `docs/architecture.md`
-- [x] 13.2 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`; the existing PR viewer tests stay unchanged and green
-- [x] 13.3 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
-- [ ] 13.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
-- [x] 13.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
-- [x] 13.6 Manual: cancel a run. The `claude` process is gone from the process list
-- [x] 13.7 Revision 2: tsc, vitest, build and the Rust gates again
-- [x] 13.8 Revision 2, sandbox with a simulated model: the guide writes itself, the changes show meanwhile, the bar stays in view, a long description, dark and light, a narrow panel and the full view
+- [x] 13.1 Test (Red): "HTML inside a list does not hide what follows"
+- [x] 13.2 The estimate of the render time takes a line as HTML only when it starts at the first column
+- [x] 13.3 Test (Red): "A character without a shape shows its mark", "The header of the pull request shows its marks", and the same characters in the input of the model
+- [x] 13.4 The longer list in the viewer, the model input and the terminal notices; marks in the title and the branches
+- [x] 13.5 Test (Red): "Only a line ending changed", "A title that imitates one of Nergal"
+- [x] 13.6 The line ending counts in the comparison of chunks; the word `AI` beside the title of each section of the model
+
+## 14. Verification
+
+- [x] 14.1 Update `docs/patterns.md` §1.5 and §8 and `docs/architecture.md`
+- [x] 14.2 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`; the existing PR viewer tests stay unchanged and green
+- [x] 14.3 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
+- [ ] 14.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
+- [x] 14.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
+- [x] 14.6 Manual: cancel a run. The `claude` process is gone from the process list
+- [x] 14.7 Revision 2: tsc, vitest, build and the Rust gates again
+- [x] 14.8 Revision 2, sandbox with a simulated model: the guide writes itself, the changes show meanwhile, the bar stays in view, a long description, dark and light, a narrow panel and the full view

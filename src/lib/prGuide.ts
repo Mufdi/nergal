@@ -189,7 +189,7 @@ export function contentKeys(hunks: Hunk[]): string[] {
   if (known) return known;
   const seen = new Map<string, number>();
   const keys = hunks.map((hunk) => {
-    const text = JSON.stringify([hunk.ownFile, hunk.body.map((l) => [l.type, l.content, l.noNewline === true])]);
+    const text = JSON.stringify([hunk.ownFile, hunk.body.map((l) => [l.type, l.content, l.noNewline === true, l.cr === true])]);
     const position = seen.get(text) ?? 0;
     seen.set(text, position + 1);
     return `${position}:${text}`;

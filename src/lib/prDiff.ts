@@ -8,6 +8,8 @@ export interface DiffLine {
   hunkIndex: number;
   filePath?: string;
   noNewline?: boolean;
+  /// The line ended in a carriage return, which `content` leaves out.
+  cr?: boolean;
 }
 
 export interface Hunk {

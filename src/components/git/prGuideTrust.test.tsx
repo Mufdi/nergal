@@ -102,6 +102,24 @@ describe("Text of others does not pass for text of Nergal", () => {
     expect(code.textContent).toBe("if (a\u202e\u2066b\u200b\u00ad\u2060\ufff9) {");
     expect(marks(sectionOf("Co\u2067re"))).toEqual(expect.arrayContaining(["U+2067", "U+202E"]));
   });
+
+  it("Hidden characters in the title and the branches of the pull request show as marks", async () => {
+    Object.assign(backend.prs[0], { title: "Fix\u3164 it", head_ref_name: "to\u200bpic", base_ref_name: "ma\u202ein" });
+    await open();
+
+    for (const [text, mark] of [["Fix\u3164 it", "U+3164"], ["to\u200bpic", "U+200B"], ["ma\u202ein", "U+202E"]]) {
+      const shown = [...rightPanel().querySelectorAll(".truncate")].find((el) => el.textContent === text);
+      expect(shown?.querySelector("[data-hidden-char]")?.getAttribute("data-hidden-char")).toBe(mark);
+    }
+  });
+
+  it("A section of the model says that AI wrote it, and one of Nergal does not", async () => {
+    await open();
+    await writeGuide(answer([section("Other ch\u0430nges", [1])]));
+
+    expect(within(sectionOf("Other ch\u0430nges")).getByText("AI")).toBeTruthy();
+    expect(within(sectionOf("Other changes")).queryByText("AI")).toBeNull();
+  });
 });
 
 describe("Show less returns to the start of the description", () => {

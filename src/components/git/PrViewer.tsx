@@ -1005,9 +1005,9 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           {title && (
             <Tooltip>
               <TooltipTrigger render={<span className="truncate text-[11px] font-medium text-foreground/90" />}>
-                {title}
+                {withHiddenMarks(title)}
               </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[10px]">{title}</TooltipContent>
+              <TooltipContent side="bottom" className="text-[10px]">{withHiddenMarks(title)}</TooltipContent>
             </Tooltip>
           )}
           <Tooltip>
@@ -1029,9 +1029,9 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
           </Tooltip>
         </div>
         <div className="flex items-center gap-2 text-[10px] text-muted-foreground font-mono">
-          <span className="truncate">{headRefName}</span>
+          <span className="truncate">{withHiddenMarks(headRefName)}</span>
           <ChevronRight size={10} className="shrink-0" />
-          <span className="truncate">{baseRefName}</span>
+          <span className="truncate">{withHiddenMarks(baseRefName)}</span>
           {checks && checks.total > 0 && (
             <CiPill checks={checks} />
           )}

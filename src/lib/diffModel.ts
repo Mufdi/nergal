@@ -35,7 +35,11 @@ const SECTION_START = "\ndiff --git ";
 export function buildDiffModel(text: string): DiffModel {
   const { hunks, sections } = parsePrDiff(text.replace(/\n$/, ""));
   for (const hunk of hunks) {
-    for (const line of hunk.body) line.content = line.content.replace(/\r$/, "");
+    for (const line of hunk.body) {
+      if (!line.content.endsWith("\r")) continue;
+      line.content = line.content.slice(0, -1);
+      line.cr = true;
+    }
   }
   // Not a multiline regex: its `^` also matches after a CR or U+2028 inside a changed line.
   const raw = `\n${text}`

@@ -249,6 +249,16 @@ fn continues_marker(rest: &str) -> bool {
         && number.starts_with(|c: char| c.is_ascii_digit())
 }
 
+/// Whether the selector `c` at `at` picks the look of an emoji or of the digit in a keycap.
+fn belongs_to_emoji(text: &str, at: usize, c: char) -> bool {
+    let emoji = |c: char| {
+        matches!(c, '\u{A9}' | '\u{AE}' | '\u{203C}'..='\u{3299}' | '\u{1F000}'..='\u{1FAFF}')
+            && !is_hidden_format(c)
+    };
+    text[..at].chars().next_back().is_some_and(emoji)
+        || text[at + c.len_utf8()..].starts_with('\u{20E3}')
+}
+
 /// Text of the author as the model gets it: it cannot hold a `[chunk n]` marker, which would name
 /// a chunk that is not there, nor characters that a reviewer cannot see.
 fn printable(text: &str) -> String {
@@ -257,8 +267,13 @@ fn printable(text: &str) -> String {
             '\n' | '\t' => c,
             '[' if continues_marker(&text[at + 1..]) => '(',
             c if c.is_control() => ' ',
-            // The last range is the tag letters, which can spell a whole hidden sentence.
-            c if is_hidden_format(c) || matches!(c, '\u{E0000}'..='\u{E007F}') => '\u{FFFD}',
+            '\u{FE0E}' | '\u{FE0F}' if belongs_to_emoji(text, at, c) => c,
+            // Tag letters and variation selectors can spell a whole hidden sentence.
+            c if is_hidden_format(c)
+                || matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0000}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}') =>
+            {
+                '\u{FFFD}'
+            }
             c => c,
         })
         .collect()

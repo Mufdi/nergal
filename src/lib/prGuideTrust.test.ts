@@ -4,6 +4,7 @@ import { parsePrDiff } from "@/lib/prDiff";
 import { buildGuide, carryReviewed, entryAt, fileStates, type Guide } from "@/lib/prGuide";
 
 const CHUNK = "@@ -1 +1 @@\n-old\n+new\n";
+const CR = "@@ -1 +1 @@\n-old\n+new\r\n";
 const edited = (path: string, header = "index 1111111..2222222 100644\n", chunk = CHUNK) =>
   `diff --git a/${path} b/${path}\n${header}--- a/${path}\n+++ b/${path}\n${chunk}`;
 const binary = (path: string, blob = "aaaaaaa") =>
@@ -32,6 +33,8 @@ describe("A reviewed mark covers what the reader saw", () => {
     ["a new binary file", edited("a.ts"), edited("a.ts") + binary("run.bin"), false],
     ["another content of a binary file", edited("a.ts") + binary("run.bin"), edited("a.ts") + binary("run.bin", "bbbbbbb"), false],
     ["a binary file that is gone", edited("a.ts") + binary("run.bin"), edited("a.ts"), false],
+    ["the same line endings", edited("a.sh", "", CR), edited("a.sh", "", CR), true],
+    ["only a line ending changed", edited("a.sh"), edited("a.sh", "", CR), false],
     ["a file that became executable", edited("a.sh"), edited("a.sh", MODE), false],
   ])("%s", (_name, before, after, kept) => {
     expect(carried(before, after)).toEqual(kept ? [0] : []);

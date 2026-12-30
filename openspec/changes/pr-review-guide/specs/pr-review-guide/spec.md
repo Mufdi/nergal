@@ -238,7 +238,7 @@ One button SHALL translate the description, and the titles and explanations that
 
 ### Requirement: The reader walks the sections and marks them
 
-The guide SHALL show a bar with "Section 1 of 3", `Previous section`, `Next section` and the count of reviewed sections. A section that only names files without text SHALL NOT count, take a mark or stop the walk. The bar SHALL stay in view while the sections scroll. Each section with chunks SHALL offer the button `Reviewed`, and `V` without a modifier SHALL press it for the open section, except in a text field or on a held key. A reviewed section SHALL show a check. The marks SHALL last as long as the guide. When a new guide replaces it, a section SHALL start as reviewed only when every one of its chunks was in a reviewed section with exactly the same file and lines, line endings included, the files without text beside those chunks are the same with the same content, and no file of the section changed its name, its mode, or whether it is new, deleted or binary. `All changes` SHALL offer no mark.
+The guide SHALL show a bar with "Section 1 of 3", `Previous section`, `Next section` and the count of reviewed sections. A section that only names files without text SHALL NOT count, take a mark or stop the walk. The bar SHALL stay in view while the sections scroll. A vertical wheel SHALL scroll the guide also when the pointer is over the horizontal scrollbar of a chunk. Each section with chunks SHALL offer the button `Reviewed`, and `V` without a modifier SHALL press it for the open section, except in a text field or on a held key. A reviewed section SHALL show a check. The marks SHALL last as long as the guide. When a new guide replaces it, a section SHALL start as reviewed only when every one of its chunks was in a reviewed section with exactly the same file and lines, line endings included, the files without text beside those chunks are the same with the same content, and no file of the section changed its name, its mode, or whether it is new, deleted or binary. `All changes` SHALL offer no mark.
 
 #### Scenario: The bar walks the sections
 
@@ -246,6 +246,14 @@ The guide SHALL show a bar with "Section 1 of 3", `Previous section`, `Next sect
 - **THEN** the bar reads "Section 1 of 3" and `Previous section` is disabled
 - **WHEN** the user presses `Next section` twice
 - **THEN** it reads "Section 3 of 3", the first chunk of `Other changes` is active and `Next section` is disabled
+
+#### Scenario: The wheel over the bar of a chunk
+
+- **GIVEN** a chunk with lines wider than the panel, and the pointer over its horizontal scrollbar
+- **WHEN** the user turns the wheel 40 px down
+- **THEN** the guide scrolls 40 px down and the chunk does not move sideways
+- **WHEN** the user turns the wheel with `Shift` held
+- **THEN** the chunk moves sideways and the guide does not scroll
 
 #### Scenario: V marks the open section
 

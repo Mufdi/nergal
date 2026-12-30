@@ -104,7 +104,7 @@
 - [x] 14.1 Update `docs/patterns.md` §1.5 and §8 and `docs/architecture.md`
 - [x] 14.2 `npx tsc --noEmit`, `npx vitest run` and `pnpm build`; the existing PR viewer tests stay unchanged and green
 - [x] 14.3 `cd src-tauri && cargo clippy -- -D warnings && GIT_CONFIG_GLOBAL=/dev/null cargo test && cargo fmt --check`
-- [ ] 14.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
+- [x] 14.4 Manual, isolated profile, summaries on with Claude Code: write the guide of a real pull request with 10 or more files. The order and the explanations help to read it
 - [x] 14.5 Manual: the view strip, sections and notices fit in a narrow right panel and in the full view
 - [x] 14.6 Manual: cancel a run. The `claude` process is gone from the process list
 - [x] 14.7 Revision 2: tsc, vitest, build and the Rust gates again
@@ -115,3 +115,5 @@
 - [x] 15.1 Test (Red): "U updates an earlier guide", "The copy keys of the guide"
 - [x] 15.2 Add `U`, `C` and `Shift+C` to the viewer keys, with their hints
 - [x] 15.3 Full-width notice for an earlier guide; each section in its own frame; a stronger mark on the active chunk
+- [x] 15.4 Test (Red): "The wheel over the bar of a chunk"
+- [x] 15.5 A vertical wheel over the horizontal scrollbar of a chunk scrolls the guide

@@ -9,6 +9,7 @@ import { MarkdownView } from "@/components/plan/MarkdownView";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { DiffChunk } from "@/lib/diffModel";
 import { GUIDE_PAGE_SIZE, fileStates, pageOf, startsCollapsed, type Guide, type ShownSection } from "@/lib/prGuide";
+import { keepWheelVertical } from "@/lib/wheelOverBar";
 
 export const GUIDE_BUTTON = "flex h-6 shrink-0 items-center gap-1.5 rounded bg-secondary px-2 text-[10px] font-medium text-foreground/90 hover:bg-secondary/70";
 
@@ -262,6 +263,7 @@ const GuideChunk = memo(function GuideChunk({
         </div>
         {!collapsed && (
           <div
+            ref={keepWheelVertical}
             className={`overflow-x-auto border-l-2 text-[11px] leading-[18px] ${active ? "border-l-primary" : "border-l-transparent"}`}
             style={{ tabSize: 4 }}>
             <div className="w-max min-w-full">

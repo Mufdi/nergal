@@ -21,12 +21,13 @@ afterEach(() => {
   page.remove();
 });
 
-function wheel(init: WheelEventInit) {
+function wheel(init: WheelEventInit & { wheelDeltaX?: number }) {
   const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init });
   // happy-dom drops the mouse fields of a wheel event.
   for (const key of ["clientY", "shiftKey", "ctrlKey"] as const) {
     Object.defineProperty(event, key, { value: init[key] ?? false });
   }
+  Object.defineProperty(event, "wheelDeltaX", { value: init.wheelDeltaX ?? 0 });
   block.dispatchEvent(event);
   return event.defaultPrevented;
 }
@@ -37,9 +38,14 @@ describe("Wheel over the horizontal scrollbar of a block", () => {
     expect(page.scrollTop).toBe(40);
   });
 
-  it("leaves the wheel over the code, a sideways wheel and a zoom to the browser", () => {
+  it("reads the vertical notch that WebKitGTK sends as a sideways one", () => {
+    expect(wheel({ clientY: 195, deltaX: 91, wheelDeltaX: -120 })).toBe(true);
+    expect(page.scrollTop).toBe(91);
+  });
+
+  it("leaves the wheel over the code, a sideways swipe and a zoom to the browser", () => {
     expect(wheel({ clientY: 150, deltaY: 40 })).toBe(false);
-    expect(wheel({ clientY: 195, deltaX: 40 })).toBe(false);
+    expect(wheel({ clientY: 195, deltaX: 7, wheelDeltaX: -21 })).toBe(false);
     expect(wheel({ clientY: 195, deltaY: 40, shiftKey: true })).toBe(false);
     expect(wheel({ clientY: 195, deltaY: 40, ctrlKey: true })).toBe(false);
     expect(page.scrollTop).toBe(0);

@@ -1236,7 +1236,9 @@ pub fn session_file_diff(cwd: &Path, file_path: &str) -> Result<SessionFileDiff>
 
     let output = git()
         .args(FIXED_DIFF_PREFIXES)
-        .args(["--literal-pathspecs", "diff", "HEAD", "--", &rel_path])
+        // An open diff is read again in the background, where a lock could make a commit fail.
+        .args(["--no-optional-locks", "--literal-pathspecs"])
+        .args(["diff", "HEAD", "--", &rel_path])
         .current_dir(cwd)
         .output()
         .context("failed to execute git diff")?;
@@ -1369,6 +1371,8 @@ pub struct ChangedFile {
     /// The path before a rename.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub old_path: Option<String>,
+    #[serde(skip)]
+    untracked: bool,
 }
 
 /// The fields of a `-z` listing. Without `-z` git quotes a name that has a tab,
@@ -1382,10 +1386,32 @@ fn nul_fields(stdout: &[u8]) -> impl Iterator<Item = String> + '_ {
 
 /// List files changed in the working tree compared to HEAD.
 ///
-/// Runs `git status --porcelain -z` and parses the output.
+/// An untracked folder comes as its files. A nested repository, such as a worktree
+/// inside this one, still comes as `dir/`; it has no diff, so it is left out.
+/// Over `MAX_UNTRACKED` files, such as dependencies before they are ignored, the
+/// folders come as `dir/` instead.
 pub fn changed_files(cwd: &Path) -> Result<Vec<ChangedFile>> {
+    let is_folder = |file: &ChangedFile| file.path.ends_with('/');
+    let mut files = status_files(cwd, "all")?;
+    files.retain(|file| !is_folder(file));
+    if files.iter().filter(|file| file.untracked).count() <= MAX_UNTRACKED {
+        return Ok(files);
+    }
+    let mut folded = status_files(cwd, "normal")?;
+    // A folder with nothing but nested repositories has no file in the full list.
+    folded.retain(|entry| {
+        !is_folder(entry) || files.iter().any(|file| file.path.starts_with(&entry.path))
+    });
+    Ok(folded)
+}
+
+const MAX_UNTRACKED: usize = 500;
+
+fn status_files(cwd: &Path, untracked: &str) -> Result<Vec<ChangedFile>> {
     let output = git()
-        .args(["status", "--porcelain", "-z"])
+        // This runs in the background: the index lock could make a commit of the agent fail.
+        .args(["--no-optional-locks", "status", "--porcelain", "-z"])
+        .arg(format!("--untracked-files={untracked}"))
         .current_dir(cwd)
         .output()
         .context("failed to execute git status")?;
@@ -1423,6 +1449,7 @@ pub fn changed_files(cwd: &Path) -> Result<Vec<ChangedFile>> {
             path: absolute(rel_path),
             status: status.to_string(),
             old_path: source.filter(|_| renamed).map(|old| absolute(&old)),
+            untracked: xy == "??",
         });
     }
 
@@ -1450,6 +1477,7 @@ fn parse_name_status(stdout: &[u8]) -> Vec<ChangedFile> {
             path,
             status: status.to_string(),
             old_path: source.filter(|_| status == "Rename"),
+            untracked: false,
         });
     }
     files

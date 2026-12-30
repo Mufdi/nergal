@@ -1,5 +1,6 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { activeSessionFilesAtom } from "@/stores/files";
+import { fileName } from "@/lib/fileName";
 import { openTabAction } from "@/stores/rightPanel";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { FileCode } from "lucide-react";
@@ -36,7 +37,7 @@ export function FileListView() {
         </span>
       </div>
       {files.map((file) => {
-        const filename = file.path.split("/").pop() ?? file.path;
+        const filename = fileName(file.path);
         const timeStr = new Date(file.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
         return (
           <Tooltip key={file.path}>

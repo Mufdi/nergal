@@ -114,11 +114,12 @@ pub(crate) fn file_diff_core(
 
 /// Return the list of files changed in a session's working directory.
 #[tauri::command]
-pub fn get_session_changed_files(
+pub async fn get_session_changed_files(
     db: State<'_, SharedDb>,
     session_id: String,
 ) -> Result<Vec<crate::worktree::ChangedFile>, String> {
-    changed_files_core(db.inner(), &session_id)
+    let db = db.inner().clone();
+    blocking(move || changed_files_core(&db, &session_id)).await
 }
 
 pub(crate) fn changed_files_core(

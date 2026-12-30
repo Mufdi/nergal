@@ -48,7 +48,7 @@ interface DiffCodeProps {
   holder: RefObject<HTMLElement | null>;
 }
 
-/// Marks and colours arrive after the first paint and render only the lines they belong to.
+/// Marks and colours that arrive after the first paint render only the lines they belong to.
 export function DiffCode({ chunk, line, holder }: DiffCodeProps) {
   const shown = useRef<{ content: string; spans: SyntaxSpan[]; marks: TextSpan[] } | null>(null);
   const held = () =>

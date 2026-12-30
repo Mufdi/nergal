@@ -121,7 +121,7 @@ Toggle it in Settings → Keymap.
 Single letters, no modifier, that act on the focused surface's current item.
 This is §8 — see there for the full guard contract. Used by ClickUp
 (`S/W/P/B/R/C/O/T`), Linear (`S/W/P/B/R/C/T`; `V` toggles vault issues in the panel, `T` opens a vault row or the vault detail as a tab, `O` opens the vault note in Obsidian from a vault row, the detail or the tab, `M` edits the body in the vault detail and tab), Conflicts (`O/T`), PrViewer
-(`A`, `V` mark the file as viewed or, in the Guide view, the open section as reviewed, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated), the session diff (`V` mark the file as viewed), PR list (`O` open a session on the branch of the row), Obsidian note
+(`A`, `V` mark the file as viewed or, in the Guide view, the open section as reviewed, `C` copy the active chunk, `Shift+C` copy the file or the open section, `U` update an earlier guide, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated), the session diff (`V` mark the file as viewed, `C` copy the active chunk, `Shift+C` copy the diff), PR list (`O` open a session on the branch of the row), Obsidian note
 (`P` pin · `O` open in Obsidian), and plan/spec review
 (`A` approve · `R` revise · `C` comment · `X` clear, confirm-gated), and the
 sidebar (`R` rename · `D` delete · `X` clear chats, on the keyboard-selected
@@ -280,7 +280,7 @@ nergal is keyboard-first. Two systems collaborate (moved here from
 ### 5.1 Focus zones
 
 The Workspace divides the UI into **zones** (sidebar, terminal, panel,
-quake). Each zone is marked with `data-focus-zone="<name>"` on a focusable
+quake, activity). Each zone is marked with `data-focus-zone="<name>"` on a focusable
 container. Keystroke handlers in zones use
 `e.currentTarget.querySelector("[data-nav-item]")` to locate items.
 
@@ -290,7 +290,10 @@ visual confirmation.
 The `quake` zone (the drop-down shell overlay) is deliberately **excluded
 from the `alt+left/right` cycle** — it's an overlay, reached only via its
 own shortcut (`Ctrl+}`, which cycles hidden→open+focus →focus →hide). It
-keeps the accent-border focus convention of the other zones.
+keeps the accent-border focus convention of the other zones. The `activity`
+zone (the drawer under the terminal) follows the same rules with its own
+shortcut (`leader a`): it opens, takes the focus back, then closes, and
+`alt+left/right` leaves it as if from the terminal.
 
 **Dismissing an overlay returns focus to the terminal prompt.** When a modal,
 floating panel, popover, or command palette is *dismissed* (Escape, backdrop
@@ -487,8 +490,8 @@ own bubble handler otherwise, so the field can't intercept it without this.
 
 A focused panel/surface exposes its actions as **single bare letters** (no
 modifier) that act on the current item, scoped to that zone so they don't fire
-globally. Precedents: ConflictsPanel (`O`/`T`), PrViewer (`A`, `V` mark the file as viewed or, in the Guide view, the open section as reviewed, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated; `G` also works while its file picker is open; in the Guide view `A` is off, `V` acts only on a written guide, `j`/`k` follow the reading order and `Ctrl+←/→` move between the sections; the switch to the Guide view, by `G` or its button, is the only gesture that starts a guide without its own button, so that start lives in the handler (`switchToGuideAtom`), never in an effect; outside the full view every key needs the focus or the zone in the panel, and `G` starts a guide only from the viewer itself: from another control of the panel it just switches the view), PR list (`O` open a session on the branch of the row),
-the session diff `V` (mark the file as viewed, in the view that answers the chunk keys; not in the diff of a commit, and the Linear zone keeps its own `V`),
+globally. Precedents: ConflictsPanel (`O`/`T`), PrViewer (`A`, `V` mark the file as viewed or, in the Guide view, the open section as reviewed, `G` switch between the Diff and Guide views, `O` open a session on the branch, `M` merge, confirm-gated; `G` also works while its file picker is open; in the Guide view `A` is off, `V` acts only on a written guide, `j`/`k` follow the reading order and `Ctrl+←/→` move between the sections; the switch to the Guide view, by `G` or its button, is the only gesture that starts a guide without its own button, so that start lives in the handler (`switchToGuideAtom`), never in an effect; outside the full view every key needs the focus or the zone in the panel, and `G` starts a guide only from the viewer itself: from another control of the panel it just switches the view; `U` starts one under the same rule, only while the guide is for an earlier version), PR list (`O` open a session on the branch of the row),
+the session diff `V` (mark the file as viewed, in the view that answers the chunk keys; not in the diff of a commit, and the Linear zone keeps its own `V`) and `C`/`Shift+C` (copy the active chunk as a patch, or the whole diff; never from the sidebar, the activity drawer or a tracker zone),
 ClickUpPanel + ClickUpTaskDetail (`S`/`W`/`P`/`B`/`R`/`C`/`O`/`T` — send / spawn /
 pin / bind / reinject / close-out / open / open-as-tab), LinearPanel `V` (toggle vault
 issues, linear zone) and the Linear vault detail `M` (edit the note body, only in the
@@ -541,12 +544,13 @@ Canonical: `sidebarRowKeys.ts` and `ConfirmHost.tsx`.
 **Activity drawer: two lists, one zone.** The tasks mini panel sits at the left of
 the event list, and each list is a `data-nav-list` container. `↑`/`↓` stay in the
 list that holds the cursor, `←` goes from the events to the first task (an open
-group closes first) and `→` goes back to the first event. `C` clears the completed
+group closes first) and `→` goes back to the first event. A mouse press on a list
+moves the cursor there, and the hint bar names the keys of that list. `C` clears the completed
 tasks or the timeline, and `D` deletes the selected task without a confirm, once
 per press. The listener is on the drawer itself and stops `C` and `D`, so the
-panels that listen on `window` do not act on them; the drawer is no zone of
-`focusZoneAtom`, so the sidebar skips its selected-row `D`/`R` while the drawer
-has the keys. A `D` with the mouse over a sidebar row still belongs to that row.
+panels that listen on `window` do not act on them. The drawer is the `activity`
+zone of `focusZoneAtom`; the sidebar also checks the event target before its
+selected-row `D`/`R`, since the atom can lag behind the DOM focus. A `D` with the mouse over a sidebar row still belongs to that row.
 Canonical: `ActivityDrawer.tsx` and `TasksMiniPanel.tsx`.
 
 **Where surface-override handlers live (the §1.1 "surface override" level):** the

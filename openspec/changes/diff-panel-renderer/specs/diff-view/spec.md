@@ -49,6 +49,16 @@ A diff view SHALL mount only the rows near the visible area. A row is a chunk se
 - **THEN** the full view counter reads `2/3` and the panel counter reads `1/3`
 - **AND** the full view shows the next file and the panel keeps its file
 
+### Requirement: A held chunk key does not fall behind
+
+While `j`, `k` or an arrow is held, the chunk counter SHALL follow every repeat, and the view MAY skip chunks that it has no time to draw. The release SHALL show the active chunk at once. A single press SHALL always draw its chunk. Chunks near the active one SHALL get their colours before they show, first in the direction of the walk.
+
+#### Scenario: The release shows the active chunk
+
+- **GIVEN** a diff with 80 chunks and the first one active
+- **WHEN** `ArrowDown` repeats 20 times faster than the chunks can be drawn, and is then released
+- **THEN** the counter reads 21/80 and chunk 21 is on screen, with no further movement
+
 ### Requirement: A huge chunk collapses and expands without a stall
 
 A collapsed chunk SHALL show only its separator, with the count of hidden lines. When a collapse removes the lines at the top of the view, the separator of that chunk SHALL stay at the top.
@@ -128,13 +138,25 @@ In split the clipboard SHALL hold only one side: that of the cell where the sele
 
 ### Requirement: Copy diff copies the diff of the shown file
 
-The header of the diff panel, the full view and the PR Diff view SHALL offer a `Copy diff` button. It SHALL copy the unified diff text of every file section that has a shown chunk, with its headers and signs, including unmounted and collapsed lines. A shown file without chunks SHALL give its own section. It SHALL have no shortcut.
+The header of the diff panel, the full view and the PR Diff view SHALL offer a `Copy diff` button. It SHALL copy the unified diff text of every file section that has a shown chunk, with its headers and signs, including unmounted and collapsed lines. A shown file without chunks SHALL give its own section. In the view that answers the chunk keys, `Shift+C` SHALL press it, and `C` SHALL copy only the active chunk as a patch: the header of its file and its own lines. Neither SHALL act on a held key, with `Ctrl`, `Alt` or `Meta`, in a text field, after the leader key, or while the sidebar, the activity drawer or the Linear panel has the keys.
 
 #### Scenario: Copy diff in the diff panel
 
 - **GIVEN** a diff panel on a file whose diff text is 20,000 added lines, with its chunk collapsed
 - **WHEN** the user presses `Copy diff`
 - **THEN** the clipboard holds the diff text exactly as received
+
+#### Scenario: The copy keys
+
+- **GIVEN** a diff panel on `src/a.ts` with 3 chunks and the second one active
+- **WHEN** the user presses `C`, then `Shift+C`
+- **THEN** the clipboard first holds the header lines of `src/a.ts` and the second chunk only, then the diff text exactly as received
+
+#### Scenario: The copy keys of another zone
+
+- **GIVEN** the same diff panel, with the focus in the activity drawer or the sidebar
+- **WHEN** the user presses `C`
+- **THEN** no diff text goes to the clipboard
 
 #### Scenario: Copy diff in the PR viewer
 
@@ -148,6 +170,52 @@ The header of the diff panel, the full view and the PR Diff view SHALL offer a `
 - **WHEN** the user collapses the third chunk and presses `Copy diff`
 - **THEN** only the third chunk is collapsed
 - **AND** the clipboard holds both `diff --git` sections, in diff order
+
+### Requirement: The diff and the file lists follow the working tree
+
+The list of changed files and an open session diff SHALL follow every change of the working tree, also one that no edit tool made. They SHALL read git again when a tool of the agent ends, and at least every 10 seconds. A file that git stops listing SHALL leave the list; a file that git never listed, such as one outside the repository, SHALL stay. The diff of a commit SHALL NOT be read again. An untracked folder SHALL be listed as its files, or as one row per folder while there are more than 500 untracked files. The reads SHALL NOT take the lock of the git index. An open diff of a file without changes SHALL read "No changes". A nested repository SHALL NOT be in the list of changed files. No row SHALL have an empty name.
+
+#### Scenario: A shell command changes and restores files
+
+- **GIVEN** a session whose list holds `a.ts` and `b.ts`
+- **WHEN** a shell command of the agent restores `a.ts` and creates `c.ts`
+- **THEN** the list holds `b.ts` and `c.ts`
+
+#### Scenario: The open diff follows a shell command
+
+- **GIVEN** the open diff of `a.ts` shows the added line `one`
+- **WHEN** a shell command of the agent ends and that line is now `two`
+- **THEN** the diff shows `two`
+
+#### Scenario: A file outside the repository stays
+
+- **GIVEN** the agent wrote a plan outside the repository, so it is in the list
+- **WHEN** git answers with `a.ts` only
+- **THEN** the list holds the plan and `a.ts`
+
+#### Scenario: Untracked folders and nested repositories
+
+- **GIVEN** an untracked folder `notes` with `deep/b.md`, and an untracked folder `trees/one` that is a repository
+- **WHEN** the changed files are read
+- **THEN** the list holds `notes/deep/b.md` only
+
+#### Scenario: Too many untracked files
+
+- **GIVEN** an untracked folder `deps` with 501 files and a changed `a.ts`
+- **WHEN** the changed files are read
+- **THEN** the list holds `a.ts` and `deps/`
+
+#### Scenario: A file goes back to its committed text
+
+- **GIVEN** the open diff of `a.ts` shows one added line
+- **WHEN** a shell command restores `a.ts`
+- **THEN** the diff reads "No changes"
+
+#### Scenario: The file picker while the list changes
+
+- **GIVEN** the file picker lists `a`, `b`, `c` and `d` with `c` selected
+- **WHEN** `a` leaves the list and the user presses `Enter`
+- **THEN** `c` opens
 
 ### Requirement: A refresh keeps the place of the user
 

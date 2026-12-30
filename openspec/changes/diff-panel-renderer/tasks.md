@@ -92,3 +92,18 @@
 - [x] 13.4 gui-sandbox, built app, 3 runs each, with the load noted: 5,000 lines and 20,000 lines, unified and split, one chunk and many. First paint under 200 ms; no scroll frame over 100 ms; `j`/`k` and `Space` answer; no blank frame.
 - [x] 13.5 gui-sandbox walk in WebKitGTK: mouse selection with drag-scroll and Shift+click then Ctrl+C in unified and split; a triple click then Ctrl+C; a drag that ends on a separator and on the header; Ctrl+A with the diff focused; horizontal scroll of a long line; split after resizing the panel; `Ctrl` `+`/`-` with a diff open; an annotation typed, scrolled away and saved; the inline diff of the Files list; chunk keys and `Ctrl+←/→` in panel, full view and PR view; dark, light, dracula and monokai.
 - [ ] 13.6 Update `openspec/specs/` through the archive flow and check `docs/design.md` for the new diff colours.
+
+## 14. The deb15 review
+
+- [x] 14.1 Test (Red): "A shell command changes and restores files", "A file outside the repository stays", "The open diff follows a shell command"
+- [x] 14.2 Bring the file list in line with git after each tool, on session change and every 10 seconds; read the open session diff again on the same signal
+- [x] 14.3 Test (Red): "Untracked folders and nested repositories"
+- [x] 14.4 List untracked files one by one, leave nested repositories out and keep the name of a path that ends in `/`
+- [x] 14.5 Test (Red): "The copy keys", "The copy keys of another zone"
+- [x] 14.6 Add `C` and `Shift+C` to the diff panel, the full view and the PR viewer, with the keys in the tooltip and the hints
+- [x] 14.7 Give the active chunk header a stronger colour, and the scrollbars of the app more width and contrast
+- [x] 14.8 Test (Red), from the review: "Too many untracked files", "A file goes back to its committed text", "The file picker while the list changes"
+- [x] 14.9 Fold untracked files over 500, read without index locks and one read at a time, and keep the picker on its row
+- [x] 14.10 Test (Red): "The release shows the active chunk"
+- [x] 14.11 Draw only the newest chunk while a key is held, and colour the chunks ahead of the walk while the app is idle
+- [ ] 14.12 Built app in the sandbox: the drawer keys and border, the copy keys, the refresh after a shell command, the guide and the scrollbars, dark and light

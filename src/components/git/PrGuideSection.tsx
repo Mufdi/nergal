@@ -100,8 +100,8 @@ export function GuideSectionView({
   const states = useMemo(() => new Map(parts.map((part) => [part.ownFile, fileStates(part)])), [parts]);
 
   return (
-    <div role="region" aria-label={title} className="border-b border-border/50">
-      <div className="flex items-start gap-1 px-3 pt-2">
+    <div role="region" aria-label={title} className={`mx-2 my-3 overflow-hidden rounded-md border ${open ? "border-primary/40" : "border-border"}`}>
+      <div className="flex items-start gap-1 border-b border-border/50 bg-secondary/30 px-3 py-1.5">
         {total === 0 ? (
           <span className="min-w-0 flex-1 text-[12px] font-medium text-foreground/90 [overflow-wrap:anywhere]">{withHiddenMarks(title)}</span>
         ) : (
@@ -119,7 +119,7 @@ export function GuideSectionView({
           <span className="flex h-5 shrink-0 items-center text-[10px] text-muted-foreground">AI</span>
         )}
         {reviewed !== null && <ReviewedButton reviewed={reviewed} onToggle={onToggleReviewed} />}
-        <CopyDiffButton sections={parts} />
+        <CopyDiffButton sections={parts} keys="Shift+C on the open section" />
       </div>
       {section.explanation && (
         <Explanation text={section.explanation} translation={written ? translation : undefined} />
@@ -261,7 +261,9 @@ const GuideChunk = memo(function GuideChunk({
           />
         </div>
         {!collapsed && (
-          <div className="overflow-x-auto text-[11px] leading-[18px]" style={{ tabSize: 4 }}>
+          <div
+            className={`overflow-x-auto border-l-2 text-[11px] leading-[18px] ${active ? "border-l-primary" : "border-l-transparent"}`}
+            style={{ tabSize: 4 }}>
             <div className="w-max min-w-full">
               {hunk.body.map((line, i) => <DiffRow key={i} chunk={hunk} row={{ kind: "line", line }} />)}
             </div>

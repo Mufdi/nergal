@@ -308,7 +308,7 @@ export function RightPanel({ collapsed }: RightPanelProps) {
 
 // ── File picker overlay ──
 
-function NavigablePickerContainer({ type, className }: { type: TabType; className?: string }) {
+export function NavigablePickerContainer({ type, className }: { type: TabType; className?: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const selectedIdxRef = useRef(0);
 
@@ -338,10 +338,25 @@ function NavigablePickerContainer({ type, className }: { type: TabType; classNam
     selectedIdxRef.current = idx;
   }
 
+  // Rows come and go while the list is open: a neighbour takes over from a selected row that left.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const observer = new MutationObserver(() => {
+      const items = getItems();
+      const shown = items.findIndex((item) => item.dataset.navSelected === "true");
+      if (shown !== -1) selectedIdxRef.current = shown;
+      else if (items.length > 0) updateSelection(Math.min(selectedIdxRef.current, items.length - 1));
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+
   function handleKeyDown(e: React.KeyboardEvent) {
     const items = getItems();
     if (items.length === 0) return;
-    const idx = selectedIdxRef.current;
+    const shown = items.findIndex((item) => item.dataset.navSelected === "true");
+    const idx = shown === -1 ? selectedIdxRef.current : shown;
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -605,10 +620,11 @@ function DiffWithExpand({ tabId, filePath, sessionId }: { tabId: string; filePat
   const handleNavFile = useCallback((direction: "prev" | "next") => {
     if (filePaths.length === 0) return;
     const idx = filePaths.indexOf(filePath);
-    if (idx === -1) return;
+    // A file that went back to its committed text leaves the list while its diff is open.
+    const from = idx === -1 && direction === "prev" ? 0 : idx;
     const nextIdx = direction === "next"
-      ? (idx + 1) % filePaths.length
-      : (idx - 1 + filePaths.length) % filePaths.length;
+      ? (from + 1) % filePaths.length
+      : (from - 1 + filePaths.length) % filePaths.length;
     const next = filePaths[nextIdx];
     if (next && next !== filePath) setTabPath({ tabId, path: next });
   }, [tabId, filePath, filePaths, setTabPath]);

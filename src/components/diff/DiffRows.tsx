@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -35,6 +36,7 @@ import {
   visibleItems,
   type BlockItem,
 } from "@/lib/diffLayout";
+import { colourAhead } from "@/lib/diffHighlight";
 import type { DiffChunk } from "@/lib/diffModel";
 import { panelTextScaleAtom } from "@/stores/textSizeAtoms";
 
@@ -129,7 +131,7 @@ export function Separator({ chunk, active, collapsed, onSelect, slot, onToggle }
       style={{ height: `calc(${SEPARATOR_HEIGHT}px * var(--panel-text-scale, 1))` }}
       className={`sticky left-0 flex w-[var(--diff-view-width)] cursor-pointer items-center gap-1 whitespace-nowrap border-y border-l-2 px-2 transition-colors ${
         active
-          ? "border-y-primary/40 border-l-primary bg-primary/10"
+          ? "border-y-primary/60 border-l-primary bg-primary/20"
           : "border-y-border/40 border-l-transparent bg-secondary/40 hover:bg-secondary/70"
       }`}
     >
@@ -326,6 +328,7 @@ export function DiffRows({
     const previous = shownRef.current;
     shownRef.current = { table, chunks, source };
     const el = scrollRef.current;
+    if (previous.source !== source) queuedRef.current = null;
     if (el && previous.source !== source) el.scrollLeft = 0;
     if (previous.table === table || !el) return;
     let top = topRef.current;
@@ -338,9 +341,59 @@ export function DiffRows({
     moveTo(clampTop(top, table.total, diffMetrics.viewport(el).height));
   }, [table, chunks, source, moveTo, scrollRef]);
 
+  // A held key asks for chunks faster than some machines mount them. A mount is followed by a
+  // pause as long as it took, so the keys that queued up are handled instead of piling up.
+  const repeatRef = useRef(false);
+  const busyRef = useRef(false);
+  const frameRef = useRef(0);
+  const timerRef = useRef(0);
+  const queuedRef = useRef<{ chunk: number; align: "start" | "center" } | null>(null);
+  const scrollNowRef = useRef<DiffRowsHandle["scrollToChunk"]>(() => {});
+  const mountQueued = useCallback(function mount() {
+    const queued = queuedRef.current;
+    queuedRef.current = null;
+    busyRef.current = queued !== null;
+    if (!queued) return;
+    const start = performance.now();
+    flushSync(() => scrollNowRef.current(queued.chunk, queued.align));
+    // A timer set from a frame callback runs after that frame is painted.
+    frameRef.current = requestAnimationFrame(() => {
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = window.setTimeout(mount, performance.now() - start);
+      });
+    });
+  }, []);
+
+  useEffect(() => {
+    // In the capture phase and set up before the view's own key handler, which stops the event.
+    const press = (e: KeyboardEvent) => void (repeatRef.current = e.repeat);
+    const release = () => void (repeatRef.current = false);
+    const stopPause = () => {
+      cancelAnimationFrame(frameRef.current);
+      clearTimeout(timerRef.current);
+    };
+    // The key is up, so nothing else is queued behind the last chunk.
+    const lift = () => {
+      release();
+      if (!queuedRef.current) return;
+      stopPause();
+      mountQueued();
+    };
+    window.addEventListener("keydown", press, true);
+    window.addEventListener("keyup", lift, true);
+    window.addEventListener("mousedown", release, true);
+    return () => {
+      window.removeEventListener("keydown", press, true);
+      window.removeEventListener("keyup", lift, true);
+      window.removeEventListener("mousedown", release, true);
+      stopPause();
+      busyRef.current = false;
+    };
+  }, [mountQueued]);
+
   // A request can arrive before the view has a size, for instance right after it mounts.
   const pendingRef = useRef<{ chunk: number; align: "start" | "center" } | null>(null);
-  const scrollToChunk = useCallback(
+  const scrollNow = useCallback(
     (chunk: number, align: "start" | "center" = "start") => {
       const el = scrollRef.current;
       const separator = separatorTop(table, chunk);
@@ -353,11 +406,31 @@ export function DiffRows({
     },
     [table, moveTo, scrollRef],
   );
+  scrollNowRef.current = scrollNow;
+
+  const scrollToChunk = useCallback(
+    (chunk: number, align: "start" | "center" = "start") => {
+      queuedRef.current = repeatRef.current ? { chunk, align } : null;
+      if (!repeatRef.current) return scrollNowRef.current(chunk, align);
+      if (busyRef.current) return;
+      busyRef.current = true;
+      frameRef.current = requestAnimationFrame(mountQueued);
+    },
+    [mountQueued],
+  );
 
   useLayoutEffect(() => {
     const pending = pendingRef.current;
-    if (pending && view.height) scrollToChunk(pending.chunk, pending.align);
-  }, [view.height, scrollToChunk]);
+    if (pending && view.height) scrollNow(pending.chunk, pending.align);
+  }, [view.height, scrollNow]);
+
+  const travelRef = useRef<{ chunk: number; direction: 1 | -1 }>({ chunk: activeChunk, direction: 1 });
+  useEffect(() => {
+    const travel = travelRef.current;
+    if (activeChunk !== travel.chunk) travel.direction = activeChunk > travel.chunk ? 1 : -1;
+    travel.chunk = activeChunk;
+    return colourAhead(chunks, activeChunk, travel.direction);
+  }, [chunks, activeChunk]);
 
   useImperativeHandle(
     ref,

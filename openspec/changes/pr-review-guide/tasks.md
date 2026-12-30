@@ -109,3 +109,9 @@
 - [x] 14.6 Manual: cancel a run. The `claude` process is gone from the process list
 - [x] 14.7 Revision 2: tsc, vitest, build and the Rust gates again
 - [x] 14.8 Revision 2, sandbox with a simulated model: the guide writes itself, the changes show meanwhile, the bar stays in view, a long description, dark and light, a narrow panel and the full view
+
+## 15. The deb15 review
+
+- [x] 15.1 Test (Red): "U updates an earlier guide", "The copy keys of the guide"
+- [x] 15.2 Add `U`, `C` and `Shift+C` to the viewer keys, with their hints
+- [x] 15.3 Full-width notice for an earlier guide; each section in its own frame; a stronger mark on the active chunk

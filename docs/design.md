@@ -546,7 +546,13 @@ holds inline actions: `Open as Tab` (text + ExternalLink icon), close (X).
 
 The activity drawer shows the tasks of the session in a mini panel at the left of
 its timeline (`w-64`, at most 40% of the drawer, `border-r border-border/30`).
-Without tasks there is no panel and the timeline takes the full width.
+Without tasks there is no panel and the timeline takes the full width. The drawer
+takes the accent border while it has the focus, like the other focus zones, and
+ends in a `HintBar` for the list that holds the cursor.
+
+**Scrollbars** are 10px with a 2px clear border around the thumb, app-wide. The
+thumb colours are `--scrollbar-thumb` and `--scrollbar-thumb-hover`, which the
+`ScrollArea` primitive shares.
 
 ### 3.12 Lists & nav rows
 

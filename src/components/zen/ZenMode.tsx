@@ -30,6 +30,7 @@ import { ConflictsPanel } from "@/components/git/ConflictsPanel";
 import { PrViewer } from "@/components/git/PrViewer";
 import { setPrViewModeAtom } from "@/stores/prGuide";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
+import { fileName } from "@/lib/fileName";
 
 const NO_FILES: string[] = [];
 
@@ -213,7 +214,7 @@ export function GitFullView() {
 
   if (!state.open || !state.filePath || !state.sessionId) return null;
 
-  const fileName = state.filePath.split("/").pop() ?? state.filePath;
+  const shownName = fileName(state.filePath);
   const viewedCount = state.files.filter((path) => viewedState(path) === "viewed").length;
 
   return (
@@ -248,7 +249,7 @@ export function GitFullView() {
             >
               <ChevronLeft className="size-4" />
             </button>
-            <span className="text-xs text-foreground font-medium truncate">{fileName}</span>
+            <span className="text-xs text-foreground font-medium truncate">{shownName}</span>
             {state.commit && (
               <span className="font-mono text-[10px] text-muted-foreground">
                 {state.commit.hash.slice(0, 7)}
@@ -318,7 +319,7 @@ export function GitFullView() {
           {state.files.map((fp, i) => {
             const isCurrent = fp === state.filePath;
             const isCursor = zone === "sidebar" && sidebarCursor === i;
-            const filename = fp.split("/").pop() ?? fp;
+            const filename = fileName(fp);
             const dir = fp.includes("/") ? fp.slice(0, fp.lastIndexOf("/")) : "";
             const viewed = viewedState(fp);
             return (
@@ -439,7 +440,7 @@ function PrZenSidebar({ workspaceId, prNumber, sidebarActive }: { workspaceId: s
           files.map((f, i) => {
             const isCurrent = f.path === selected;
             const isCursor = sidebarActive && cursor === i;
-            const filename = f.path.split("/").pop() ?? f.path;
+            const filename = fileName(f.path);
             const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
             const viewed = listState(markOf(viewedMarks, f.path));
             return (

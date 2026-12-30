@@ -25,6 +25,8 @@ interface Grammar {
 const SEGMENT_LINES = 2000;
 const MAX_LINE = 2000;
 const SLICE_MS = 8;
+/// Bounds the parsing done for lines that may never show.
+export const AHEAD_LINES = 20_000;
 
 const script = (typescript: boolean, jsx: boolean): Grammar => ({
   language: () => javascript({ typescript, jsx }).language,
@@ -92,7 +94,14 @@ interface Job {
   key: JobKey;
   jobs: Map<JobKey, Job>;
   users: number;
+  queued: boolean;
+  failed: boolean;
   steps: Generator<void, void>;
+}
+
+interface Ahead {
+  jobs: Generator<Job, void>;
+  current: Job | null;
 }
 
 const NO_SPANS: SyntaxSpan[] = [];
@@ -101,6 +110,7 @@ const sidesOf = new WeakMap<Hunk, Sides>();
 const jobsOf = new WeakMap<Hunk, Map<JobKey, Job>>();
 const listeners = new Set<() => void>();
 const queue: Job[] = [];
+const aheads = new Set<Ahead>();
 let scheduled = false;
 
 export function subscribeDecorations(listener: () => void): () => void {
@@ -190,64 +200,131 @@ function* colourSegment(grammar: Grammar, lines: DiffLine[], side: "old" | "new"
 }
 
 function schedule() {
-  if (scheduled || queue.length === 0) return;
+  if (scheduled || (queue.length === 0 && aheads.size === 0)) return;
   scheduled = true;
   // A timer set from a frame callback runs after that frame is painted.
   requestAnimationFrame(() => setTimeout(runSlice));
+}
+
+function step(job: Job): "more" | "done" | "failed" {
+  // A generator that threw reports itself done when asked again.
+  if (job.failed) return "failed";
+  try {
+    return job.steps.next().done ? "done" : "more";
+  } catch (error) {
+    console.error("[diff] highlight failed:", error);
+    job.failed = true;
+    return "failed";
+  }
+}
+
+function nextAhead(): [Ahead, Job] | null {
+  for (const ahead of aheads) {
+    ahead.current ??= ahead.jobs.next().value ?? null;
+    if (ahead.current) return [ahead, ahead.current];
+    aheads.delete(ahead);
+  }
+  return null;
 }
 
 function runSlice() {
   scheduled = false;
   const deadline = performance.now() + SLICE_MS;
   let finished = false;
-  while (queue.length > 0 && performance.now() < deadline) {
+  while (performance.now() < deadline) {
     const job = queue[0];
-    if (job.users > 0) {
-      try {
-        if (!job.steps.next().done) continue;
-        finished = true;
-      } catch (error) {
-        console.error("[diff] highlight failed:", error);
-        // Left in `jobs`, so that the rows that mount later do not parse it again.
-        queue.shift();
-        continue;
-      }
+    if (job) {
+      const state = job.users > 0 ? step(job) : "dropped";
+      if (state === "more") continue;
+      queue.shift();
+      job.queued = false;
+      finished ||= state === "done";
+      // A failed job stays in `jobs`, so that the rows that mount later do not parse it again.
+      if (state !== "failed") job.jobs.delete(job.key);
+      continue;
     }
-    queue.shift();
-    job.jobs.delete(job.key);
+    const found = nextAhead();
+    if (!found) break;
+    const [ahead, early] = found;
+    const state = step(early);
+    if (state === "more") continue;
+    ahead.current = null;
+    finished ||= state === "done";
+    if (state === "done") early.jobs.delete(early.key);
   }
   if (finished) listeners.forEach((listener) => listener());
   schedule();
 }
 
-function take(chunk: Hunk, key: JobKey, first: boolean, steps: () => Generator<void, void>): () => void {
+function jobFor(chunk: Hunk, key: JobKey, steps: () => Generator<void, void>): Job {
   let jobs = jobsOf.get(chunk);
   if (!jobs) jobsOf.set(chunk, (jobs = new Map()));
   let job = jobs.get(key);
-  if (!job) {
-    job = { key, jobs, users: 0, steps: steps() };
-    jobs.set(key, job);
-    if (first) queue.unshift(job);
-    else queue.push(job);
+  if (!job) jobs.set(key, (job = { key, jobs, users: 0, queued: false, failed: false, steps: steps() }));
+  return job;
+}
+
+function take(chunk: Hunk, key: JobKey, first: boolean, steps: () => Generator<void, void>): () => void {
+  const taken = jobFor(chunk, key, steps);
+  if (!taken.queued) {
+    taken.queued = true;
+    if (first) queue.unshift(taken);
+    else queue.push(taken);
     schedule();
   }
-  job.users++;
-  const taken = job;
+  taken.users++;
   // Dropped by the queue and not here: one commit releases the old rows before the new ones ask,
   // and a parse they share must not start over.
   return () => void taken.users--;
 }
 
+const grammarOf = (chunk: Hunk): Grammar | undefined =>
+  GRAMMARS[chunk.ownFile.slice(chunk.ownFile.lastIndexOf(".") + 1).toLowerCase()];
+
+function colourJob(grammar: Grammar, sides: Sides, side: "old" | "new", segment: number) {
+  const start = segment * SEGMENT_LINES;
+  return () => colourSegment(grammar, sides[side].slice(start, start + SEGMENT_LINES), side);
+}
+
 function requestColours(chunk: Hunk, line: DiffLine): (() => void) | undefined {
-  const grammar = GRAMMARS[chunk.ownFile.slice(chunk.ownFile.lastIndexOf(".") + 1).toLowerCase()];
+  const grammar = grammarOf(chunk);
   if (!grammar || coloured.has(line)) return;
   const sides = splitSides(chunk);
   const place = sides.places.get(line);
   if (!place) return;
-  return take(chunk, `${place.side}:${place.segment}`, false, () => {
-    const start = place.segment * SEGMENT_LINES;
-    return colourSegment(grammar, sides[place.side].slice(start, start + SEGMENT_LINES), place.side);
-  });
+  return take(chunk, `${place.side}:${place.segment}`, false, colourJob(grammar, sides, place.side, place.segment));
+}
+
+function* jobsAhead(chunks: Hunk[], at: number, direction: 1 | -1): Generator<Job, void> {
+  let budget = AHEAD_LINES;
+  for (const way of [direction, -direction]) {
+    for (let i = way === direction ? at : at + way; chunks[i]; i += way) {
+      const chunk = chunks[i];
+      const grammar = grammarOf(chunk);
+      if (!grammar) continue;
+      budget -= chunk.body.length;
+      if (budget < 0) return;
+      const sides = splitSides(chunk);
+      for (const side of ["new", "old"] as const) {
+        for (let start = 0; start < sides[side].length; start += SEGMENT_LINES) {
+          const done = sides[side]
+            .slice(start, start + SEGMENT_LINES)
+            .every((line) => (side === "old" && line.type === "context") || coloured.has(line));
+          const segment = start / SEGMENT_LINES;
+          if (!done) yield jobFor(chunk, `${side}:${segment}`, colourJob(grammar, sides, side, segment));
+        }
+      }
+    }
+  }
+}
+
+/// Colours chunks before their lines mount, from `at` in the direction of travel first. Mounted
+/// lines stay ahead of this work. The returned call drops what is left.
+export function colourAhead(chunks: Hunk[], at: number, direction: 1 | -1): () => void {
+  const request: Ahead = { jobs: jobsAhead(chunks, at, direction), current: null };
+  aheads.add(request);
+  schedule();
+  return () => void aheads.delete(request);
 }
 
 function requestMarks(chunk: Hunk, line: DiffLine): (() => void) | undefined {

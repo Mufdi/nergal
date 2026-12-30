@@ -74,6 +74,8 @@ function asciiBar(pct: number, width = 12): string {
   return "█".repeat(filled) + "░".repeat(width - filled);
 }
 
+const FILES_CHECK_MS = 10_000;
+
 export function StatusBar() {
   const { hint } = useShortcutHints();
   const sessionId = useAtomValue(activeSessionIdAtom);
@@ -137,6 +139,13 @@ export function StatusBar() {
       loadPinned(sessionId);
     }
   }, [sessionId]);
+
+  // No hook reports a change made outside the agent, such as a checkout in another terminal.
+  useEffect(() => {
+    if (!sessionId) return;
+    const id = setInterval(() => void loadFiles(sessionId), FILES_CHECK_MS);
+    return () => clearInterval(id);
+  }, [sessionId, loadFiles]);
 
   // Tick once per second so the "duration" cell counts up between agent
   // status pushes. The atom only updates when the agent emits a snapshot,

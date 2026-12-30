@@ -9,6 +9,9 @@ export type PrViewerKeyAction =
   | "annotate"
   | "toggle-viewed"
   | "toggle-reviewed"
+  | "copy-chunk"
+  | "copy-diff"
+  | "update-guide"
   | "merge"
   | "open-session"
   | "toggle-view"
@@ -32,6 +35,8 @@ export function prViewerKeyAction(
     canOpenSession?: boolean;
     canMarkViewed?: boolean;
     canMarkReviewed?: boolean;
+    canCopy?: boolean;
+    canUpdateGuide?: boolean;
     view?: "diff" | "guide";
   },
 ): PrViewerKeyAction | null {
@@ -59,6 +64,12 @@ export function prViewerKeyAction(
     if (ctx.view === "guide") return ctx.canMarkReviewed ? "toggle-reviewed" : null;
     return ctx.canMarkViewed ? "toggle-viewed" : null;
   }
+  if (e.code === "KeyC") {
+    if (!ctx.canCopy || e.repeat) return null;
+    if (e.shiftKey) return "copy-diff";
+    return ctx.hunkCount > 0 ? "copy-chunk" : null;
+  }
+  if (e.code === "KeyU") return ctx.canUpdateGuide && !e.shiftKey && !e.repeat ? "update-guide" : null;
   if (ctx.hunkCount === 0) return null;
   if (e.code === "KeyA") return ctx.view === "guide" ? null : "annotate";
   if (e.code === "KeyJ" || e.code === "ArrowDown") return "hunk-next";

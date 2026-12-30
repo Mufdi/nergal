@@ -92,6 +92,38 @@ impl Repo {
 }
 
 #[test]
+fn an_untracked_folder_is_listed_as_its_files_and_a_nested_repository_is_left_out() {
+    let repo = Repo::with(&["a.ts"]);
+    repo.write("notes/deep/b.md", BODY);
+    repo.write("trees/one/c.md", BODY);
+    git(&repo.path.join("trees/one"), &["init", "-q"]);
+
+    assert_eq!(
+        repo.changed(),
+        json!([{"path": repo.abs("notes/deep/b.md"), "status": "Create"}])
+    );
+}
+
+#[test]
+fn too_many_untracked_files_come_as_their_folder() {
+    let repo = Repo::with(&["a.ts"]);
+    for i in 0..501 {
+        repo.write(&format!("deps/{i}.js"), "x");
+    }
+    repo.write("trees/one/c.md", BODY);
+    git(&repo.path.join("trees/one"), &["init", "-q"]);
+    repo.write("a.ts", "changed\n");
+
+    assert_eq!(
+        repo.changed(),
+        json!([
+            {"path": repo.abs("a.ts"), "status": "Edit"},
+            {"path": repo.abs("deps/"), "status": "Create"},
+        ])
+    );
+}
+
+#[test]
 fn a_staged_rename_is_one_entry_with_its_new_and_its_old_path() {
     for (old, new) in [
         ("src/old.ts", "src/new.ts"),

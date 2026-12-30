@@ -52,6 +52,19 @@ export function buildDiffModel(text: string): DiffModel {
   };
 }
 
+/// The chunk as a patch that `git apply` takes: the header of its file and its own lines.
+export function chunkPatch(chunk: DiffChunk, chunks: DiffChunk[], sections: ModelSection[]): string | null {
+  const at = chunks.filter((c) => c.ownFile === chunk.ownFile).indexOf(chunk);
+  // Every body line starts with a sign or a space, so only a chunk header starts with `@@`.
+  const patches = sections
+    .filter((section) => section.ownFile === chunk.ownFile)
+    .flatMap((section) => {
+      const [header, ...hunks] = section.text.split(/\n(?=@@ )/);
+      return hunks.map((hunk) => `${header}\n${hunk}${hunk.endsWith("\n") ? "" : "\n"}`);
+    });
+  return patches[at] ?? null;
+}
+
 export function pairLines(lines: DiffLine[]): LinePair[] {
   const pairs: LinePair[] = [];
   let i = 0;

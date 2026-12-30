@@ -1,10 +1,8 @@
-import { useSetAtom } from "jotai";
-import { invoke } from "@tauri-apps/api/core";
 import { Check, CircleDot, Copy, Square, SquareCheck } from "lucide-react";
 import { withHiddenMarks } from "@/components/diff/HiddenChars";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useCopyDiff } from "@/hooks/useCopyDiff";
 import type { ModelSection } from "@/lib/diffModel";
-import { toastsAtom } from "@/stores/toast";
 import type { ViewedState } from "@/stores/viewedFiles";
 
 // A folder only fills what the names leave, so it gives way first. It keeps room for an ellipsis, or
@@ -127,15 +125,8 @@ export function ViewedMarkIcon({ state }: { state: ViewedState }) {
   );
 }
 
-export function CopyDiffButton({ sections }: { sections: ModelSection[] }) {
-  const setToasts = useSetAtom(toastsAtom);
-
-  function copyDiff() {
-    const text = sections.map((section) => section.text).join("");
-    void invoke("terminal_clipboard_write", { text })
-      .then(() => setToasts({ message: "Diff copied", type: "success", skipHistory: true }))
-      .catch(() => setToasts({ message: "Copy failed", type: "error", skipHistory: true }));
-  }
+export function CopyDiffButton({ sections, keys }: { sections: ModelSection[]; keys: string }) {
+  const { copySections } = useCopyDiff();
 
   return (
     <Tooltip>
@@ -143,7 +134,7 @@ export function CopyDiffButton({ sections }: { sections: ModelSection[] }) {
         render={
           <button
             type="button"
-            onClick={copyDiff}
+            onClick={() => copySections(sections)}
             className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
             aria-label="Copy diff"
           />
@@ -151,7 +142,7 @@ export function CopyDiffButton({ sections }: { sections: ModelSection[] }) {
       >
         <Copy size={11} />
       </TooltipTrigger>
-      <TooltipContent side="bottom" className="text-[10px]">Copy diff</TooltipContent>
+      <TooltipContent side="bottom" className="text-[10px]">Copy diff ({keys})</TooltipContent>
     </Tooltip>
   );
 }

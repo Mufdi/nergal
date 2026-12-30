@@ -5,6 +5,7 @@ import { PrGuideDescription } from "@/components/git/PrGuideDescription";
 import { GUIDE_BAR_HEIGHT, GUIDE_BUTTON, GuideSectionView } from "@/components/git/PrGuideSection";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { PulseDots } from "@/components/ui/PulseDots";
+import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { readInFull, sectionIndexOf, sectionStops, type Guide, type PrGuideEntry } from "@/lib/prGuide";
 import {
@@ -122,17 +123,26 @@ export function PrGuide({
           onRetry={onRetryDescription}
         />
       </div>
+      {earlier && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-yellow-500/30 bg-yellow-500/10 px-3 py-1.5 text-foreground">
+          <span>This guide is for an earlier version.</span>
+          {!running && (
+            <button
+              key="update"
+              type="button"
+              aria-keyshortcuts="U"
+              onClick={() => void write({ workspaceId, prNumber })}
+              className={GUIDE_BUTTON}
+            >
+              Update guide
+              <span aria-hidden="true" className="inline-flex">
+                <Kbd keys="u" />
+              </span>
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex flex-col items-start gap-1.5 border-b border-border/50 px-3 py-2">
-        {earlier && (
-          <div className="flex flex-wrap items-center gap-2 rounded border border-yellow-500/30 bg-yellow-500/10 px-2 py-1 text-foreground">
-            <span>This guide is for an earlier version.</span>
-            {!running && (
-              <button key="update" type="button" onClick={() => void write({ workspaceId, prNumber })} className={GUIDE_BUTTON}>
-                Update guide
-              </button>
-            )}
-          </div>
-        )}
         {running && (
           <div className="flex flex-wrap items-center gap-2">
             <span role="status" className="flex items-center gap-1.5 text-muted-foreground">
@@ -145,7 +155,7 @@ export function PrGuide({
           </div>
         )}
         {error && errorWords && (
-          <div className="flex flex-wrap items-center gap-2 rounded border border-destructive/30 bg-destructive/10 px-2 py-1 text-foreground">
+          <div className="flex w-full flex-wrap items-center gap-2 rounded border border-destructive/30 bg-destructive/10 px-2 py-1 text-foreground">
             <span role="alert" className="[overflow-wrap:anywhere]">{errorWords}</span>
             {SETTINGS_CODES.has(error.code) && (
               <button

@@ -3,13 +3,13 @@ import { focusIfPanelZone } from "@/lib/panelFocus";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { DiffRows, type DiffRowsHandle } from "@/components/diff/DiffRows";
 import { CopyDiffButton, DiffPath, DiffStat, ViewedButton } from "@/components/diff/DiffHeader";
-import { buildDiffModel, mapChunks, type DiffModel, type ModelSection } from "@/lib/diffModel";
+import { buildDiffModel, chunkPatch, mapChunks, type DiffModel, type ModelSection } from "@/lib/diffModel";
 import { keepUnchanged } from "@/lib/diffReuse";
 import { isButtonByKeyboard } from "@/lib/keyboardFocus";
 import type { NoChunkReason } from "@/lib/prDiff";
 import { useAtomValue, useSetAtom } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
-import { activeSessionFilesAtom } from "@/stores/files";
+import { activeSessionFilesAtom, worktreeRevisionMapAtom } from "@/stores/files";
 import { zenModeAtom, zenActiveZoneAtom, prZenAtom, type CommitScope } from "@/stores/zenMode";
 import { conflictsZenOpenAtom } from "@/stores/conflict";
 import { filePickerOpenAtom } from "@/stores/rightPanel";
@@ -17,6 +17,7 @@ import { appStore } from "@/stores/jotaiStore";
 import { leaderPendingAtom } from "@/stores/leader";
 import { sessionDiffState, toggleViewedAtom } from "@/stores/viewedFiles";
 import { useViewedFiles, useViewedMark } from "@/hooks/useViewedFiles";
+import { ownsCopyKeys, useCopyDiff } from "@/hooks/useCopyDiff";
 import { ChevronUp, ChevronDown, ChevronRight, ChevronLeft, Maximize2 } from "lucide-react";
 import {
   Tooltip,
@@ -70,8 +71,9 @@ interface ShownDiff {
 }
 
 function nextShown(previous: ShownDiff | null, source: string, answer: DiffAnswer): ShownDiff {
-  const text = answer.diff_text;
-  const digest = answer.unchanged || !text.trim() ? null : (answer.digest ?? null);
+  // For a file without changes the backend sends all of it as added.
+  const text = answer.unchanged ? "" : answer.diff_text;
+  const digest = !text.trim() ? null : (answer.digest ?? null);
   const model = buildDiffModel(text);
   if (previous?.source !== source) return { source, text, digest, model, active: 0, collapsed: new Set() };
   if (previous.text === text) return previous.digest === digest ? previous : { ...previous, digest };
@@ -79,6 +81,8 @@ function nextShown(previous: ShownDiff | null, source: string, answer: DiffAnswe
   const mapped = mapChunks(previous.model.chunks, kept.chunks, previous.active, previous.collapsed);
   return { source, text, digest, model: kept, ...mapped };
 }
+
+const REREAD_INTERVAL_MS = 10_000;
 
 const NOTHING_COLLAPSED: ReadonlySet<number> = new Set();
 
@@ -113,6 +117,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<DiffRowsHandle>(null);
   const requestRef = useRef(0);
+  const askedSourceRef = useRef<string | null>(null);
 
   const viewedPaths = useMemo(() => (commit ? [] : [filePath]), [commit, filePath]);
   useViewedFiles(sessionId, viewedPaths);
@@ -125,10 +130,14 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
   const source = JSON.stringify([sessionId, filePath, commit?.scope, commit?.hash]);
 
   const fileTimestamp = commit ? 0 : (files.find((f) => f.path === filePath)?.timestamp ?? 0);
+  const revisions = useAtomValue(worktreeRevisionMapAtom);
+  const worktreeRevision = commit ? 0 : (revisions[sessionId] ?? 0);
 
   const fetchDiff = useCallback(() => {
     setLoading(true);
-    setError(null);
+    // A read of the same diff keeps its error on screen, or the view would flicker at each one.
+    if (askedSourceRef.current !== source) setError(null);
+    askedSourceRef.current = source;
 
     const id = ++requestRef.current;
     seenAnswerRef.current = markRef.current?.answer ?? 0;
@@ -142,6 +151,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
     request
       .then((res) => {
         if (id !== requestRef.current) return;
+        setError(null);
         setShown((previous) => nextShown(previous, source, res));
         setLoading(false);
       })
@@ -155,7 +165,17 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
 
   useEffect(() => {
     fetchDiff();
-  }, [fetchDiff, fileTimestamp]);
+  }, [fetchDiff, fileTimestamp, worktreeRevision]);
+
+  const isCommit = commit !== null;
+  useEffect(() => {
+    if (isCommit) return;
+    // The check of a marked file already reads its diff again when the digest changed.
+    const id = setInterval(() => {
+      if (!markRef.current?.marked) fetchDiff();
+    }, REREAD_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [isCommit, fetchDiff]);
 
   const onScreen = shown?.source === source ? shown : null;
 
@@ -181,6 +201,18 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
   const pressViewedRef = useRef(pressViewed);
   pressViewedRef.current = pressViewed;
   const canMark = markable !== null;
+
+  const { copyChunk, copySections } = useCopyDiff();
+  const shownFiles = new Set(chunks.map((chunk) => chunk.ownFile));
+  const sections = model?.sections ?? [];
+  const copied = chunks.length > 0 ? sections.filter((s) => shownFiles.has(s.ownFile)) : sections;
+  const pressCopy = (whole: boolean) => {
+    if (error) return;
+    if (whole) copySections(copied);
+    else if (chunks[activeHunk]) copyChunk(chunkPatch(chunks[activeHunk], chunks, sections));
+  };
+  const pressCopyRef = useRef(pressCopy);
+  pressCopyRef.current = pressCopy;
 
   const selectChunk = useCallback((index: number) => {
     setShown((previous) => previous && { ...previous, active: index });
@@ -258,6 +290,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
         || !!target?.closest(".cm-editor")
         || target?.getAttribute("contenteditable") === "true";
       if (inField) return;
+      if (target?.closest?.("[data-focus-zone='activity']")) return;
       // Ctrl+←/→ — file prev/next when the owner wired a callback. Captured
       // before the modifier-bail below so this is the only Ctrl combo we
       // claim from the global registry.
@@ -274,6 +307,14 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
           onNavFile("next");
           return;
         }
+      }
+      if (e.code === "KeyC" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+        if (e.defaultPrevented || appStore.get(leaderPendingAtom)) return;
+        if (!ownsCopyKeys(target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        pressCopyRef.current(e.shiftKey);
+        return;
       }
       if (e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.code === "KeyV" && canMark && !e.altKey && !e.repeat) {
@@ -326,9 +367,6 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
     );
   }
 
-  const { sections } = shown.model;
-  const shownFiles = new Set(chunks.map((chunk) => chunk.ownFile));
-  const copied = chunks.length > 0 ? sections.filter((s) => shownFiles.has(s.ownFile)) : sections;
   const renamedFrom = copied.find((s) => s.renamedFrom !== null)?.renamedFrom;
   const changed = chunks.flatMap((chunk) => chunk.body);
   const adds = changed.filter((l) => l.type === "add").length;
@@ -425,7 +463,7 @@ export function DiffView({ filePath, sessionId, sideBySide = false, onOpenZen, i
           {markable && (
             <ViewedButton state={sessionDiffState(mark, markable.digest)} onToggle={pressViewed} />
           )}
-          {copied.length > 0 && <CopyDiffButton sections={copied} />}
+          {copied.length > 0 && <CopyDiffButton sections={copied} keys={chunks.length > 0 ? "Shift+C, or C for the active chunk" : "Shift+C"} />}
           {onOpenZen && (
             <Tooltip>
               <TooltipTrigger

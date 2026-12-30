@@ -66,7 +66,8 @@ import { PulseDots } from "@/components/ui/PulseDots";
 import { ShortcutKbd } from "@/components/ui/ShortcutKbd";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
 import { diffFiles, fileLineCounts } from "@/lib/prDiff";
-import { buildDiffModel, mapChunks, type DiffChunk, type DiffModel, type ModelSection } from "@/lib/diffModel";
+import { ownsCopyKeys, useCopyDiff } from "@/hooks/useCopyDiff";
+import { buildDiffModel, chunkPatch, mapChunks, type DiffChunk, type DiffModel, type ModelSection } from "@/lib/diffModel";
 import { keepUnchanged } from "@/lib/diffReuse";
 import { DiffRows, type DiffNote, type DiffRowsHandle } from "@/components/diff/DiffRows";
 import { CopyDiffButton, DiffPath, DiffStat, ViewedButton, ViewedMarkIcon } from "@/components/diff/DiffHeader";
@@ -106,6 +107,7 @@ import {
   stepGuideChunkAtom,
   stepGuideSectionAtom,
   switchToGuideAtom,
+  writePrGuideAtom,
   toggleGuideChunkAtom,
   toggleGuideReviewedAtom,
   type PrViewMode,
@@ -216,6 +218,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   const toggleGuideChunk = useSetAtom(toggleGuideChunkAtom);
   const toggleGuideReviewed = useSetAtom(toggleGuideReviewedAtom);
   const switchToGuide = useSetAtom(switchToGuideAtom);
+  const writeGuide = useSetAtom(writePrGuideAtom);
   const changesPlace = useAtomValue(prChangesPlaceMapAtom)[prKey];
   const description = useAtomValue(prDescriptionMapAtom)[prKey];
   const readDescription = useSetAtom(readPrDescriptionAtom);
@@ -223,6 +226,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
   const updatedAt = listed?.updated_at ?? data.updatedAt;
   const [pickerOpen, setPickerOpen] = useState(defaultPickerOpen && !inGuide);
   const pickerShown = pickerOpen && !inGuide;
+  const pressCopyRef = useRef<(whole: boolean) => void>(() => {});
   const lastFocusRef = useRef<HTMLElement | null>(null);
   const shownViewRef = useRef(view);
   const [pickerCursor, setPickerCursor] = useState(0);
@@ -778,6 +782,25 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     scrollRef.current?.focus();
   });
 
+  const canUpdateGuide = inGuide && guideEarlier && !guideRunning;
+  const copied = sectionsOf(listChunks, sections ?? []);
+  const shownSection = guideShown?.guide.sections[sectionIndexOf(guideShown.guide, guideShown.active)];
+  const { copyChunk, copySections } = useCopyDiff();
+  const pressCopy = (whole: boolean) => {
+    if (inGuide) {
+      if (!guideShown) return;
+      const { hunks: guideHunks, parts } = guideShown.guide;
+      const hunk = guideHunks[guideShown.active - 1];
+      if (whole) copySections(parts.filter((part) => shownSection?.files.includes(part.ownFile)));
+      else if (hunk) copyChunk(chunkPatch(hunk, guideHunks, parts));
+      return;
+    }
+    const hunk = visibleHunks.find((h) => h.index === activeHunk);
+    if (whole) copySections(copied);
+    else if (hunk) copyChunk(chunkPatch(hunk, hunks, sections ?? []));
+  };
+  pressCopyRef.current = pressCopy;
+
   stateRef.current = state;
   mergingRef.current = merging;
   performMergeRef.current = performMerge;
@@ -846,6 +869,8 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         canOpenSession: !owningSessionId && !appStore.get(prOpenBusyMapAtom)[prKey],
         canMarkViewed: canMarkViewed && !target?.closest?.("[data-focus-zone='linear']"),
         canMarkReviewed: canMarkReviewed && !target?.closest?.("[data-focus-zone='linear']"),
+        canCopy: (inGuide || !error) && ownsCopyKeys(target),
+        canUpdateGuide: canUpdateGuide && isOwnKey(target),
       });
       if (!action) return;
       e.preventDefault();
@@ -894,6 +919,15 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         case "toggle-reviewed":
           toggleGuideReviewed({ key: prKey, section: openSection });
           return;
+        case "copy-chunk":
+          pressCopyRef.current(false);
+          return;
+        case "copy-diff":
+          pressCopyRef.current(true);
+          return;
+        case "update-guide":
+          void writeGuide({ workspaceId, prNumber });
+          return;
         case "merge":
           void requestMergeRef.current();
           return;
@@ -921,7 +955,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleHunks, prKey, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, inZen, pickerShown, prFiles, pickerCursor, selectedFile, setSelectedFile, view, guideShown, changes, openSection, hunks, canMarkViewed, viewedText]);
+  }, [visibleHunks, prKey, isActive, activeHunk, annotations.length, owningSessionId, toggleCollapse, listenerActive, inZen, pickerShown, prFiles, pickerCursor, selectedFile, setSelectedFile, view, guideShown, changes, openSection, hunks, canMarkViewed, viewedText, canUpdateGuide, error]);
 
   // External Ctrl+Shift+K → toggle the picker. When opened, snap the picker
   // cursor to the currently-selected file so j/k starts from a useful spot.
@@ -980,7 +1014,6 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
     }
   }, [isActive, prNumber]);
 
-  const copied = sectionsOf(listChunks, sections ?? []);
   const listShown = !inGuide && !error && hunks.length > 0;
 
   return (
@@ -1145,7 +1178,7 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
             )}
             {copied.length > 0 && (
               <span className={`flex shrink-0 ${visibleHunks.length > 0 ? "" : "ml-auto"}`}>
-                <CopyDiffButton sections={copied} />
+                <CopyDiffButton sections={copied} keys={visibleHunks.length > 0 ? "Shift+C, or C for the active chunk" : "Shift+C"} />
               </span>
             )}
           </div>
@@ -1290,6 +1323,9 @@ export function PrViewer({ data, isActive = true, inZen = false, defaultPickerOp
         {!inGuide && visibleHunks.length > 0 && <Hint keys="a">annotate</Hint>}
         {canMarkViewed && <Hint keys="v">viewed</Hint>}
         {canMarkReviewed && <Hint keys="v">reviewed</Hint>}
+        {(inGuide ? !!guideShown?.guide.order.length : visibleHunks.length > 0) && <Hint keys="c">copy chunk</Hint>}
+        {(inGuide ? !!shownSection : copied.length > 0) && <Hint keys="shift+c">{inGuide ? "copy section" : "copy file"}</Hint>}
+        {canUpdateGuide && <Hint keys="u">update guide</Hint>}
         <Hint keys="g">{inGuide ? "diff" : "guide"}</Hint>
         <Hint keys={["ctrl+arrowleft", "ctrl+arrowright"]}>{inGuide ? "section" : "file"}</Hint>
         {prFiles.length > 0 && pickerKeys && <Hint keys={pickerKeys}>picker</Hint>}

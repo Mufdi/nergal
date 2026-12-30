@@ -11,7 +11,7 @@ import { stopNotificationTitle } from "@/lib/stopNotification";
 import { taskMapAtom } from "./tasks";
 import { applyProgramStatus, programStatusMapAtom, type ProgramStatusPayload } from "./programStatus";
 import { codexThreadStateAtom, type CodexThreadEntry, type CodexThreadState } from "./agent";
-import { fileMapAtom, type ModifiedFile } from "./files";
+import { fileMapAtom, scheduleSessionFilesAtom, worktreeRevisionMapAtom, type ModifiedFile } from "./files";
 import { planStateMapAtom, planDocumentsAtom, PLAN_DOCUMENTS_MAX, registerPlanAtom, planReviewStatusMapAtom } from "./plan";
 import { withBoundedEntry } from "@/lib/boundedRecord";
 import { pendingAsksAtom, pendingAttentionAtom } from "./askUser";
@@ -83,6 +83,11 @@ function filesFromToolInput(input: unknown): string[] {
   const obj = input as Record<string, unknown>;
   const p = obj.file_path ?? obj.path ?? obj.notebook_path;
   return typeof p === "string" && p ? [p] : [];
+}
+
+/// The backend sends `files:modified` for these tools.
+function namesItsFile(input: unknown): boolean {
+  return !!input && typeof input === "object" && typeof (input as Record<string, unknown>).file_path === "string";
 }
 
 /// The shell command a Bash tool ran, so the Activities panel shows the actual
@@ -164,6 +169,10 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
             });
           }
           set(refreshGitInfoAtom, sid);
+          if (!namesItsFile(event.tool_input)) {
+            set(worktreeRevisionMapAtom, (prev) => ({ ...prev, [sid]: (prev[sid] ?? 0) + 1 }));
+          }
+          set(scheduleSessionFilesAtom, sid);
           if (shouldClearOnTurnEvent(get(pendingAttentionAtom)[sid])) {
             set(pendingAttentionAtom, (prev) => clearKey(prev, sid));
           }
@@ -329,7 +338,8 @@ export async function setupHookListeners(store: Store): Promise<UnlistenFn[]> {
       set(fileMapAtom, (prev) => {
         const existing = prev[sid] ?? [];
         const filtered = existing.filter((f) => f.path !== payload.path);
-        return { ...prev, [sid]: [...filtered, entry] };
+        const seenInGit = existing.find((f) => f.path === payload.path)?.seenInGit;
+        return { ...prev, [sid]: [...filtered, { ...entry, seenInGit }] };
       });
       set(addActivityAtom, {
         sessionId: sid,

@@ -4,8 +4,10 @@ import { onCtlDomainChanged } from "@/lib/ctl/domainSubscribe";
 import { useSetAtom, useAtomValue } from "jotai";
 import { chipKeysActive } from "@/lib/gitChipKeys";
 import { isButtonByKeyboard } from "@/lib/keyboardFocus";
+import { fileName } from "@/lib/fileName";
 import { focusZoneAtom } from "@/stores/shortcuts";
 import { refreshGitInfoAtom } from "@/stores/git";
+import { worktreeRevisionMapAtom } from "@/stores/files";
 import { triggerShipAtom } from "@/stores/ship";
 import { markFeatureUsed } from "@/stores/onboarding";
 import { toastsAtom } from "@/stores/toast";
@@ -124,6 +126,14 @@ export function FilesChip({ sessionId, ahead, inZen = false }: FilesChipProps) {
     const id = setInterval(() => { if (!committing) refresh(); }, 10000);
     return () => { unlisten(); unlistenCtl(); clearInterval(id); };
   }, [refresh, committing, sessionId]);
+
+  const worktreeRevision = useAtomValue(worktreeRevisionMapAtom)[sessionId];
+  const readRevisionRef = useRef(worktreeRevision);
+  useEffect(() => {
+    if (readRevisionRef.current === worktreeRevision) return;
+    readRevisionRef.current = worktreeRevision;
+    refresh();
+  }, [worktreeRevision, refresh]);
 
   function handleStageFile(path: string) {
     invoke("git_stage_file", { sessionId, path }).then(refresh).catch(() => {});
@@ -464,7 +474,7 @@ function FileRow({
   onCursor?: () => void;
   sessionId: string;
 }) {
-  const filename = path.split("/").pop() ?? path;
+  const filename = fileName(path);
   const color = STATUS_COLORS[status] ?? "text-muted-foreground";
   const letter = STATUS_LETTERS[status] ?? "?";
 

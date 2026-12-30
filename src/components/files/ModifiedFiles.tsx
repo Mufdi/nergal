@@ -1,5 +1,6 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { activeSessionFilesAtom } from "@/stores/files";
+import { fileName } from "@/lib/fileName";
 import { openTabAction } from "@/stores/rightPanel";
 import { activeSessionIdAtom } from "@/stores/workspace";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -37,7 +38,7 @@ export function ModifiedFiles() {
   const sessionId = useAtomValue(activeSessionIdAtom);
 
   function handleFileClick(path: string) {
-    const filename = path.split("/").pop() ?? path;
+    const filename = fileName(path);
     openTab({
       tab: { id: `diff-${path}`, type: "diff", label: filename, data: { path, sessionId } },
     });
@@ -55,7 +56,7 @@ export function ModifiedFiles() {
     <ScrollArea className="h-full">
       <div className="p-2 space-y-0.5">
         {files.map((file) => {
-          const filename = file.path.split("/").pop() ?? file.path;
+          const filename = fileName(file.path);
           const dir = file.path.split("/").slice(0, -1).join("/");
 
           return (

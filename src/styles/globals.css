@@ -114,10 +114,9 @@
   /* Modal/picker scrim — theme-aware so light mode doesn't drown in black. */
   --scrim: rgba(0, 0, 0, 0.5);
 
-  /* Scrollbar thumb — bumped above --border so the 6px thumb stays visible
-     even after Tailwind opacity modifiers don't apply (raw CSS rule). */
-  --scrollbar-thumb: rgba(255, 255, 255, 0.12);
-  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.20);
+  /* Scrollbar thumb — well above --border: it has to be found at a glance. */
+  --scrollbar-thumb: rgba(255, 255, 255, 0.28);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.45);
 
   /* CodeMirror surface tints — separate tokens because EditorView.theme()
      captures values at theme-build time; using these via var() keeps the
@@ -192,10 +191,8 @@
      over a white canvas while still establishing focus on the modal. */
   --scrim: rgba(0, 0, 0, 0.15);
 
-  /* Light scrollbar — the 6px thumb needs more body than --border can give
-     since Tailwind opacity modifiers don't apply to raw CSS rules. */
-  --scrollbar-thumb: rgba(0, 0, 0, 0.22);
-  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.34);
+  --scrollbar-thumb: rgba(0, 0, 0, 0.38);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.55);
 
   /* CodeMirror tints flipped to dark-on-light. */
   --cm-active-line: rgba(0, 0, 0, 0.04);
@@ -799,8 +796,8 @@ body,
 
 /* ── Scrollbar ── */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track {
@@ -808,12 +805,14 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
-  border-radius: 3px;
+  /* The clear border keeps the thumb off the content while all 10px take the pointer. */
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background: var(--scrollbar-thumb) padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
+  background: var(--scrollbar-thumb-hover) padding-box;
 }
 
 /* ── Dot-grid background — subtle texture for sidebar/rails. Dots use

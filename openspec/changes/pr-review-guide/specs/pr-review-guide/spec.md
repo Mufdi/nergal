@@ -361,13 +361,19 @@ Each section with a title from the model SHALL show the word `AI` beside its tit
 
 ### Requirement: A section copies its own diff
 
-`Copy diff` of a section SHALL copy the `diff --git` parts of the files that the section shows, in diff order, from the diff of that guide, also when the Diff view already has a newer one.
+`Copy diff` of a section SHALL copy the `diff --git` parts of the files that the section shows, in diff order, from the diff of that guide, also when the Diff view already has a newer one. `Shift+C` SHALL press it for the open section, and `C` SHALL copy the active chunk as a patch: the header of its file and its own lines.
 
 #### Scenario: Copy diff of an earlier guide
 
 - **GIVEN** an earlier guide with `Core` for the chunk of `b.ts` with the line `+old`, and a Diff view where that line is `+new`
 - **WHEN** the user presses `Copy diff` of `Core`
 - **THEN** the clipboard holds the part of `b.ts` with `+old`, and no other file
+
+#### Scenario: The copy keys of the guide
+
+- **GIVEN** a guide with the section `Core` open and one of its chunks active
+- **WHEN** the user presses `C`, then `Shift+C`
+- **THEN** the clipboard first holds one `@@` chunk with the header of its file, then the same text as `Copy diff` of `Core`
 
 ### Requirement: G opens the active chunk in the other view
 
@@ -595,7 +601,7 @@ The model SHALL get at most 300 characters of the title, 4,000 bytes of the desc
 
 ### Requirement: A guide belongs to one head commit
 
-A guide SHALL be kept in memory only, with its pull request, its head commit and the diff of that commit; at most 8 are kept. A guide and the Diff view SHALL NOT change each other's diff. A run SHALL continue when the user looks elsewhere, and one pull request SHALL have at most one run. When a later read reports another head commit, the view SHALL read "This guide is for an earlier version." and offer `Update guide`. No run SHALL start by itself for an earlier guide. The earlier guide SHALL stay readable until a new one is accepted, which then replaces it at once.
+A guide SHALL be kept in memory only, with its pull request, its head commit and the diff of that commit; at most 8 are kept. A guide and the Diff view SHALL NOT change each other's diff. A run SHALL continue when the user looks elsewhere, and one pull request SHALL have at most one run. When a later read reports another head commit, the view SHALL read "This guide is for an earlier version." and offer `Update guide`, in a notice as wide as the view. `U` without a modifier SHALL press it while the notice offers it. Like every start of a run by key, it SHALL need the focus in the viewer, and a held key SHALL NOT press it. No run SHALL start by itself for an earlier guide. The earlier guide SHALL stay readable until a new one is accepted, which then replaces it at once.
 
 #### Scenario: A guide in memory costs nothing
 
@@ -611,6 +617,12 @@ A guide SHALL be kept in memory only, with its pull request, its head commit and
 - **THEN** the view reads "This guide is for an earlier version.", and `Core` still shows the lines of chunk 3
 - **WHEN** the user presses `Update guide` and the run ends with head `bbb222`
 - **THEN** the new guide shows without the notice, also while the list still holds an older read with `aaa111`
+
+#### Scenario: U updates an earlier guide
+
+- **GIVEN** a guide for head `aaa111`
+- **WHEN** the user presses `U`, a later read reports head `bbb222`, and the user presses `U` twice
+- **THEN** only the second press starts a run
 
 #### Scenario: The pull request moves while it is read
 

@@ -1,5 +1,6 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { activeSessionFilesAtom } from "@/stores/files";
+import { fileName } from "@/lib/fileName";
 import { openTabAction } from "@/stores/rightPanel";
 import { FileCode } from "lucide-react";
 import {
@@ -29,7 +30,7 @@ export function FileSidebar() {
   return (
     <div className="flex w-40 shrink-0 flex-col border-l border-border/50 overflow-y-auto py-1">
       {files.map((file) => {
-        const filename = file.path.split("/").pop() ?? file.path;
+        const filename = fileName(file.path);
         return (
           <Tooltip key={file.path}>
             <TooltipTrigger

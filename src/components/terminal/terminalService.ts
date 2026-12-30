@@ -915,6 +915,8 @@ async function showTerminal(opts: {
           }
         }
 
+        // A theme change during the spawn only reached the terminals already in `entries`.
+        container.style.background = TERM_THEME.background;
         paintAll(entry);
         entries.set(key, entry);
         reopenSessionState(key);

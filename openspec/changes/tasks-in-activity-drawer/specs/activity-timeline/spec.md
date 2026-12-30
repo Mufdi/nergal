@@ -46,7 +46,25 @@ The tasks of the active session SHALL load when the session becomes active, with
 
 ### Requirement: Keyboard access to the tasks mini panel
 
-The cursor of the drawer SHALL be in one of two lists: the events or the tasks. `ArrowLeft` in the events SHALL move it to the first task, except on an open group, which it closes. `ArrowRight` in the tasks SHALL move it back to the first event. `ArrowUp` and `ArrowDown` SHALL stay inside the tasks while the cursor is there. In the tasks, `D` SHALL delete the selected task and move the cursor to the next one, and `C` SHALL clear the completed tasks and leave the timeline as it is. When the last task goes, the cursor SHALL go back to the events. A drawer without events SHALL open with the cursor on the first task.
+The cursor of the drawer SHALL be in one of two lists: the events or the tasks. `ArrowLeft` in the events SHALL move it to the first task, except on an open group, which it closes. `ArrowRight` in the tasks SHALL move it back to the first event. `ArrowUp` and `ArrowDown` SHALL stay inside the tasks while the cursor is there. In the tasks, `D` SHALL delete the selected task and move the cursor to the next one, and `C` SHALL clear the completed tasks and leave the timeline as it is. When the last task goes, the cursor SHALL go back to the events. A drawer without events SHALL open with the cursor on the first task. A press of the mouse on a row, or on another part of a list, SHALL move the cursor to that list. While the timeline is empty and no row is selected, `ArrowLeft` SHALL go to the first task. The drawer SHALL list the keys of the list that holds the cursor.
+
+#### Scenario: The hints follow the cursor
+
+- **GIVEN** the drawer has 2 events, 1 completed task and 1 pending task, with the cursor on an event
+- **WHEN** the user presses `ArrowLeft`
+- **THEN** the hint of `C` changes from `clear timeline` to `clear completed tasks`
+
+#### Scenario: A click chooses the list
+
+- **GIVEN** the same drawer with the cursor on an event
+- **WHEN** the user clicks the pending task and presses `C`
+- **THEN** only the completed task goes, and the 2 events are still there
+
+#### Scenario: The tasks after a cleared timeline
+
+- **GIVEN** the same drawer with the cursor on an event
+- **WHEN** the user presses `C`, then `ArrowLeft`
+- **THEN** the timeline is empty and the cursor is on the first task
 
 #### Scenario: Left goes to the tasks and right comes back
 
@@ -89,3 +107,25 @@ The cursor of the drawer SHALL be in one of two lists: the events or the tasks. 
 - **GIVEN** a session with 2 tasks and no events
 - **WHEN** the drawer opens
 - **THEN** the cursor is on the first task
+
+### Requirement: The drawer takes the focus
+
+The activity drawer SHALL be a focus zone. While it has the focus, its border SHALL show the accent of the focused zone and no other zone SHALL show it. When it closes with the focus, the terminal SHALL get the focus. Its shortcut SHALL open a closed drawer, give the focus to an open drawer that does not have it, and close a drawer that has it. `Ctrl+W` SHALL close the drawer while it has the focus. `Alt+←` and `Alt+→` SHALL leave the drawer as from the terminal, and SHALL NOT stop at it.
+
+#### Scenario: The accent moves to the drawer
+
+- **GIVEN** the terminal has the focus and the drawer is closed
+- **WHEN** the user presses the shortcut of the drawer, then presses it again
+- **THEN** the drawer first opens with the accent border, then closes and the terminal is the focused zone
+
+#### Scenario: The shortcut finds an open drawer
+
+- **GIVEN** the drawer is open and the right panel has the focus
+- **WHEN** the user presses the shortcut of the drawer
+- **THEN** the drawer stays open and has the focus
+
+#### Scenario: Ctrl+W closes the drawer
+
+- **GIVEN** the drawer has the focus
+- **WHEN** the user presses `Ctrl+W`
+- **THEN** the drawer closes and the session stays open

@@ -98,7 +98,9 @@ sessions. Two mitigations, layered:
 
 With the keys in the activity drawer, `C` clears the list that holds the cursor
 (the completed tasks of the mini panel, or the timeline) and `D` deletes the
-selected task. The drawer stops both, so no panel behind it acts on them, and the
+selected task. `←` and `→` move the cursor between the two lists. `leader a` opens
+the drawer, focuses an open one, and closes it once it has the focus; `Ctrl+W`
+closes it too. The drawer stops both letters, so no panel behind it acts on them, and the
 sidebar does not take them for its selected row. A `D` with the mouse over a
 sidebar row still deletes that row (`docs/patterns.md` §8). Neither letter is a
 registry entry; `leader t` (Clear Completed Tasks) works from anywhere.

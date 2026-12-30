@@ -24,3 +24,10 @@
 - [x] 5.1 `npx tsc --noEmit` and `npx vitest run`
 - [x] 5.2 Update `docs/patterns.md`, `docs/shortcuts.md` and `docs/design.md`
 - [x] 5.3 Walk in the sandbox: the drawer with tasks and events, a long task name, a narrow window, the count with the drawer closed
+
+## 6. The deb15 review
+
+- [x] 6.1 Test (Red): "The accent moves to the drawer", "The shortcut finds an open drawer", "Ctrl+W closes the drawer"
+- [x] 6.2 Make the drawer a focus zone, with the accent border and the open, focus, close cycle of its shortcut
+- [x] 6.3 Test (Red): "The hints follow the cursor", "A click chooses the list", "The tasks after a cleared timeline"
+- [x] 6.4 Add the hint bar, the cursor by mouse and `ArrowLeft` after a cleared timeline

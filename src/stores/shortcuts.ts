@@ -269,11 +269,18 @@ function getVisibleZones(): FocusZone[] {
 function detectCurrentZone(): FocusZone {
   const active = document.activeElement;
   if (active?.closest("[data-focus-zone='quake']")) return "quake";
+  if (active?.closest("[data-focus-zone='activity']")) return "activity";
   if (active?.closest("[data-focus-zone='panel']")) return "panel";
   if (active?.closest("[data-focus-zone='sidebar']")) return "sidebar";
   if (active?.closest("[data-focus-zone='terminal']")) return "terminal";
   // Fallback to stored zone
   return store().get(focusZoneAtom);
+}
+
+function blurTerminals() {
+  document
+    .querySelectorAll<HTMLElement>("[data-focus-zone='terminal'] textarea")
+    .forEach((input) => input.blur());
 }
 
 function focusZone(zone: FocusZone) {
@@ -293,9 +300,7 @@ function focusZone(zone: FocusZone) {
   } else {
     // Blur the terminal's input textarea first so it doesn't immediately
     // recapture focus after we move it to the target zone.
-    document
-      .querySelectorAll<HTMLElement>("[data-focus-zone='terminal'] textarea")
-      .forEach((input) => input.blur());
+    blurTerminals();
     // Focus the deepest focusable container (e.g. file picker inside panel)
     const focusTarget = el.querySelector<HTMLElement>("[data-nav-container]") ?? el;
     focusTarget.focus();
@@ -377,9 +382,24 @@ export function toggleQuake(): boolean {
   return showQuake();
 }
 
+/// Same cycle as the quake terminal: an open drawer without the keys gets them back before it closes.
+function toggleActivityDrawer() {
+  const s = store();
+  const open = s.get(activityDrawerOpenAtom);
+  if (open && !agentInitiated && detectCurrentZone() !== "activity") {
+    // Not `focusZone`: it selects the first row, and here that is a task that `D` would delete.
+    blurTerminals();
+    s.set(focusZoneAtom, "activity");
+    document.querySelector<HTMLElement>("[data-focus-zone='activity']")?.focus({ preventScroll: true });
+    return;
+  }
+  s.set(activityDrawerOpenAtom, !open);
+}
+
 function navigateItems(direction: "up" | "down") {
   const zone = detectCurrentZone();
-  if (zone === "terminal") return;
+  // The drawer moves its own cursor, over rows that take no focus.
+  if (zone === "terminal" || zone === "activity") return;
 
   const container = document.querySelector(`[data-focus-zone='${zone}']`) as HTMLElement | null;
   if (!container) return;
@@ -467,14 +487,17 @@ function cycleSessionTabInPanes(dir: PaneDir) {
 
 function walkFocus(dir: PaneDir) {
   const s = store();
-  const walk = paneWalk(s.get(paneLayoutAtom), s.get(focusZoneAtom), dir);
+  const stored = s.get(focusZoneAtom);
+  // The drawer sits under the terminal, so the walk leaves it from there.
+  const zone = stored === "activity" ? "terminal" : stored;
+  const walk = paneWalk(s.get(paneLayoutAtom), zone, dir);
   if (walk.kind === "pane") {
     s.set(focusPaneAction, walk.index);
     focusZone("terminal");
     return;
   }
   const zones = getVisibleZones();
-  const idx = zones.indexOf(s.get(focusZoneAtom));
+  const idx = zones.indexOf(zone);
   const target = dir === 1 ? (idx + 1) % zones.length : idx <= 0 ? zones.length - 1 : idx - 1;
   focusZone(zones[target]);
 }
@@ -599,6 +622,10 @@ function closeCurrentTab() {
       if (tabs.length > 0) s.set(activeTabIdAtom, tabs[tabs.length - 1].id);
       s.set(activePanelViewAtom, null);
     }
+    return;
+  }
+  if (zone === "activity") {
+    s.set(activityDrawerOpenAtom, false);
     return;
   }
   // Terminal/sidebar zones close the active session tab via soft-close: the
@@ -758,7 +785,7 @@ export const shortcutRegistryAtom = atom<ShortcutAction[]>([
   { id: "toggle-file-picker", label: "Toggle File Picker", keys: "ctrl+shift+k", category: "panel", keywords: ["file", "picker", "browse", "explorer"], handler: () => {
     document.dispatchEvent(new CustomEvent("nergal:toggle-file-picker"));
   }},
-  { id: "toggle-activity", label: "Toggle Activity Drawer", keys: "leader a", category: "panel", group: "surfaces", keywords: ["activity", "log", "timeline", "drawer"], handler: () => store().set(activityDrawerOpenAtom, (prev: boolean) => !prev) },
+  { id: "toggle-activity", label: "Toggle Activity Drawer", keys: "leader a", category: "panel", group: "surfaces", keywords: ["activity", "log", "timeline", "drawer"], handler: toggleActivityDrawer },
   { id: "open-linear", label: "Open Linear Panel", keys: "leader l", category: "panel", group: "surfaces", keywords: ["linear", "issues", "tracker", "panel"], handler: () => {
     const s = store();
     if (s.get(linearSyncStatusAtom)?.state === "no_key") {

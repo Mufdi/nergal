@@ -13,6 +13,10 @@ import {
   TooltipContent,
   TooltipProvider,
 } from "@/components/ui/tooltip";
+import { Hint, HintBar } from "@/components/ui/hint-bar";
+import { useFocusPulse } from "@/hooks/useFocusPulse";
+import { configAtom } from "@/stores/config";
+import { focusZoneAtom } from "@/stores/shortcuts";
 import { X, Zap, ChevronDown, ChevronRight, Search, Trash2 } from "lucide-react";
 import { rowKeyAction } from "./rowKeyAction";
 import { TasksMiniPanel, keepFocusInDrawer } from "./TasksMiniPanel";
@@ -107,14 +111,22 @@ export function ActivityDrawer() {
   const removeTask = useSetAtom(removeTaskAtom);
   const cursorTaskRef = useRef<string | null>(null);
   const tasksBeforeRef = useRef(tasks);
+  const [cursorInTasks, setCursorInTasks] = useState(false);
+  const focusZone = useAtomValue(focusZoneAtom);
+  const setFocusZone = useSetAtom(focusZoneAtom);
+  const focusPulseEnabled = useAtomValue(configAtom).panel_focus_pulse;
+  const isFocused = focusZone === "activity";
+  const pulsing = useFocusPulse(isFocused);
+  const showAccent = focusPulseEnabled ? pulsing : isFocused;
 
-  const moveCursor = useCallback((next: HTMLElement | undefined) => {
+  const moveCursor = useCallback((next: HTMLElement | undefined, scroll = true) => {
     for (const it of rootRef.current?.querySelectorAll("[data-nav-selected]") ?? []) {
       it.removeAttribute("data-nav-selected");
     }
     next?.setAttribute("data-nav-selected", "true");
-    next?.scrollIntoView({ block: "nearest" });
+    if (scroll) next?.scrollIntoView({ block: "nearest" });
     cursorTaskRef.current = next?.dataset.taskId ?? null;
+    setCursorInTasks(cursorTaskRef.current !== null);
   }, []);
 
   // A task can also go by a click, the leader chord or the agent, so the cursor follows the list
@@ -143,9 +155,10 @@ export function ActivityDrawer() {
     }
     if (wasOpenRef.current) {
       wasOpenRef.current = false;
+      setFocusZone((zone) => (zone === "activity" ? "terminal" : zone));
       requestAnimationFrame(() => terminalService.focusActive());
     }
-  }, [isOpen]);
+  }, [isOpen, setFocusZone]);
 
   // Focus the drawer + seed the cursor on open so arrows work immediately
   // (ClickUp panel pattern). Deferred so the DOM exists.
@@ -312,9 +325,9 @@ export function ActivityDrawer() {
       if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
         const left = e.code === "ArrowLeft";
         if (inTasks) {
-          if (!left && events.length > 0) {
+          if (left ? !selected : events.length > 0) {
             e.preventDefault();
-            moveCursor(events[0]);
+            moveCursor(left ? tasks[0] : events[0]);
           }
           return;
         }
@@ -382,6 +395,19 @@ export function ActivityDrawer() {
       tab: { id: `file:${path}`, type: "file", label: basename(path), data: { path, sessionId } },
     });
     setExpand((p) => p + 1);
+  }
+
+  // The keys act on the list that holds the cursor, so a click has to move it.
+  function followPointer(target: HTMLElement) {
+    const root = rootRef.current;
+    const list = target.closest<HTMLElement>("[data-nav-list]");
+    if (!root || !list) return;
+    const row = target.closest<HTMLElement>("[data-nav-item]");
+    if (row) moveCursor(row, false);
+    else if (!list.querySelector("[data-nav-selected='true']")) {
+      const first = list.querySelector<HTMLElement>("[data-nav-item]");
+      if (first) moveCursor(first, false);
+    }
   }
 
   function entryRow(entry: ActivityEntry, indented = false) {
@@ -485,7 +511,9 @@ export function ActivityDrawer() {
       ref={rootRef}
       data-focus-zone="activity"
       tabIndex={-1}
-      className="flex flex-col rounded-lg border-2 border-border bg-card outline-none"
+      onFocus={() => setFocusZone("activity")}
+      onMouseDown={(e) => followPointer(e.target as HTMLElement)}
+      className={`nergal-panel-focus flex flex-col rounded-lg border-2 ${showAccent ? "border-primary" : "border-border"} bg-card outline-none`}
       style={{ maxHeight: "30vh" }}
     >
       {/* Header */}
@@ -624,6 +652,24 @@ export function ActivityDrawer() {
           </div>
         </div>
       </div>
+      {(rows.length > 0 || tasks.length > 0) && (
+        <HintBar className="rounded-b-lg">
+          <Hint keys={["arrowup", "arrowdown"]}>move</Hint>
+          {cursorInTasks ? (
+            <>
+              {rows.length > 0 && <Hint keys="arrowright">timeline</Hint>}
+              <Hint keys="d">delete task</Hint>
+              {tasks.some((t) => t.status === "completed") && <Hint keys="c">clear completed tasks</Hint>}
+            </>
+          ) : (
+            <>
+              {tasks.length > 0 && <Hint keys="arrowleft">tasks</Hint>}
+              {rows.length > 0 && <Hint keys="enter">open</Hint>}
+              {entries.length > 0 && <Hint keys="c">clear timeline</Hint>}
+            </>
+          )}
+        </HintBar>
+      )}
     </div>
     </TooltipProvider>
   );

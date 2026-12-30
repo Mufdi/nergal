@@ -250,4 +250,4 @@ Range `6a2bf848..8f718f8d`. H2, M1, M2, M3 and L1 to L5 of round 1 were confirme
 - The new estimate against 11,818 real Markdown files: no new refusal, as a file or as a description. Fuzz by the reviewer, 65 s with a new seed: no bypass.
 - `pr_guide_untrusted_tests.rs` (not locked) used U+2029 as an example of ordinary text. It is now in the hidden list, and emoji with their selector took its place.
 - Known limit: the footer hints and the merge dialog name the branches without marks. The header shows the same names with them.
-- Not checked in a webview yet: the look of the `AI` word and of the new marks.
+- Sandbox walk of the packaged app, all pass: `AI` only beside sections of the model (narrow panel, full view, dark and light), marks in the title, its tooltip and the branch, the hostile description refused at once with `j` still moving, an ordinary description whole.

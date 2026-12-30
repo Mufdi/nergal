@@ -255,3 +255,7 @@ No blank frame in 150 scroll steps per run, checked at three heights. The first 
 | 6d. Local paths | PASS | none |
 | B5. Security reviewer | PASS | the script asks for it because of the other changes in the range; this one adds no command, permission or stored data. Round 2 covered its new code, nothing open |
 | 2. Red locks | PASS | 17 locked file(s), 0 edited by a later change |
+
+## Rename header without room (2026-12-29)
+
+A walk found that the old name of a rename vanished from a narrow header. It now keeps up to 6 characters of width. Sandbox walk of the packaged app: at the default width and at about 250 px the start of the old name stays and nothing covers the buttons; a short rename shows whole in a wide panel. A line with U+3164, U+2028 and U+200B keeps its height and copies whole (inline diff of Git > Files).

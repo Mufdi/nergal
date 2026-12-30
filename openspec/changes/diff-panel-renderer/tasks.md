@@ -106,4 +106,4 @@
 - [x] 14.9 Fold untracked files over 500, read without index locks and one read at a time, and keep the picker on its row
 - [x] 14.10 Test (Red): "The release shows the active chunk"
 - [x] 14.11 Draw only the newest chunk while a key is held, and colour the chunks ahead of the walk while the app is idle
-- [ ] 14.12 Built app in the sandbox: the drawer keys and border, the copy keys, the refresh after a shell command, the guide and the scrollbars, dark and light
+- [x] 14.12 Built app in the sandbox: the drawer keys and border, the copy keys, the refresh after a shell command, the guide and the scrollbars, dark and light
